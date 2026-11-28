@@ -217,6 +217,14 @@ if (!(await waitFor(`document.querySelector('h1')?.textContent.startsWith('14 ke
 // create and delete
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Create key pair').click(); true`);
 if (!(await waitFor(`!!document.querySelector('form.card input[placeholder="wg-peer-04"]')`))) await fail('the create form did not open');
+// what it may do: always shown, changeable only where the type leaves a choice
+if (!(await evaluate(`(() => {
+  const f = document.querySelector('form.card');
+  const [type, mode] = f.querySelectorAll('select');
+  const pick = (t) => { type.value = t; type.dispatchEvent(new Event('change')); return [mode.disabled, [...mode.options].map(o => o.value).join('|')]; };
+  const seen = [pick('AES256'), pick('ED25519'), pick('SECP256R1'), pick('CURVE25519')];
+  return JSON.stringify(seen) === JSON.stringify([[true, ''], [false, 'ExDSA|ECDH,ExDSA'], [false, 'ECDH,ExDSA|ECDH|ExDSA'], [true, '']]);
+})()`))) await fail('what a key may do is not offered by type');
 await evaluate(`(() => {
   const f = document.querySelector('form.card');
   f.querySelector('input[placeholder="wg-peer-04"]').value = 'smoke-key';

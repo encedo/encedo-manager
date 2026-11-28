@@ -23,6 +23,35 @@ const CREATE_TYPES = [
 ];
 const IMPORT_TYPES = [['To verify signatures', SIGN], ['To agree a shared secret', AGREE], ['NIST curves', NIST]];
 const USES = [['ECDH,ExDSA', 'Both'], ['ECDH', 'Agree a shared secret only'], ['ExDSA', 'Sign only']];
+const ED_USES = [['ExDSA', 'Sign only'], ['ECDH,ExDSA', 'Both']];
+
+// What a key may be told to do. A NIST curve signs, agrees or both. Ed25519 signs and may agree
+// as well (as X25519): the module keeps signing either way, so there is no agree-only Ed25519.
+// Every other type has one use, and the field only says which.
+function usesOf(type) {
+  if (NIST.includes(type)) return { opts: USES, hint: 'A NIST curve can sign and agree. The module holds it to one answer.' };
+  if (type === 'ED25519') return { opts: ED_USES, hint: 'Ed25519 signs. It can also agree a shared secret, used as X25519.' };
+  const one = SIGN.includes(type) ? 'Sign only' : AGREE.includes(type) ? 'Agree a shared secret only'
+    : type.startsWith('AES') ? 'Encrypt inside the module' : 'HMAC inside the module';
+  return { opts: [['', one]], hint: 'This type has one use.', fixed: true };
+}
+
+/** The field is always there; it can be changed only where the type leaves a choice. */
+function usesField(type) {
+  const mode = h('select');
+  const box = field('What it may do', mode, ' ');
+  const hint = box.querySelector('.hint');
+  const set = (t, value = null) => {
+    const u = usesOf(t);
+    render(mode, ...u.opts.map(([v, text]) => h('option', { value: v }, text)));
+    const both = value?.includes('ECDH') && value.includes('ExDSA') ? 'ECDH,ExDSA' : value;   // a share code may say ExDSA,ECDH
+    mode.value = u.opts.some(([v]) => v === both) ? both : u.opts[0][0];
+    mode.disabled = Boolean(u.fixed);
+    hint.textContent = u.hint;
+  };
+  set(type);
+  return { box, set, value: () => (mode.disabled ? null : mode.value) };
+}
 
 // What is left of each field, in the unit the module counts in. A label is
 // characters; a description is bytes, and base64 is only how they travel.
@@ -185,19 +214,17 @@ export function sortKeys(keys, by = 'label', dir = 'asc') {
 function createForm(view) {
   const label = h('input', { type: 'text', maxlength: LABEL_CHARS, required: true, placeholder: 'wg-peer-04' });
   const descr = h('input', { type: 'text', maxlength: DESCR_BYTES, placeholder: 'WireGuard identity, laptop' });
-  const mode = select(USES, 'ECDH,ExDSA');
-  const modeBox = field('What it may do', mode, 'A NIST curve can sign and agree. The module holds it to one answer.');
-  const type = select(CREATE_TYPES, 'CURVE25519', { onchange: () => { modeBox.hidden = !NIST.includes(type.value); } });
-  modeBox.hidden = true;
+  const uses = usesField('CURVE25519');
+  const type = select(CREATE_TYPES, 'CURVE25519', { onchange: () => uses.set(type.value) });
 
   const submit = (e) => {
     e.preventDefault();
-    view.create({ label: label.value.trim(), type: type.value, mode: NIST.includes(type.value) ? mode.value : null, descr: toB64Text(descr.value.trim()) });
+    view.create({ label: label.value.trim(), type: type.value, mode: uses.value(), descr: toB64Text(descr.value.trim()) });
   };
   return formCard(view, 'Create key pair', 'Generated inside the module',
     'The module makes the pair and keeps the private half. Nothing you do here, and nothing an app does later, can get that half out.',
     [field('Label', label, null, { counter: labelCount }), field('Type', type),
-     field('Description', descr, 'Stored as bytes: what you type is encoded as UTF-8.', { counter: textCount }), modeBox],
+     field('Description', descr, 'Stored as bytes: what you type is encoded as UTF-8.', { counter: textCount }), uses.box],
     view.busy === 'create' ? 'Generating…' : 'Create key pair', submit);
 }
 
@@ -205,10 +232,8 @@ function importForm(view) {
   const label = h('input', { type: 'text', maxlength: LABEL_CHARS, required: true, placeholder: 'bob' });
   const descr = h('input.mono', { type: 'text', maxlength: B64_CHARS, placeholder: 'base64, or leave it empty', spellcheck: 'false' });
   const pubkey = h('textarea', { required: true, placeholder: 'base64 or hex' });
-  const mode = select(USES, 'ECDH,ExDSA');
-  const modeBox = field('What it may do', mode);
-  const type = select(IMPORT_TYPES, 'ED25519', { onchange: () => { modeBox.hidden = !NIST.includes(type.value); } });
-  modeBox.hidden = true;
+  const uses = usesField('ED25519');
+  const type = select(IMPORT_TYPES, 'ED25519', { onchange: () => uses.set(type.value) });
 
   const code = h('textarea', { placeholder: 'Paste a share code here to fill this form in' });
   const said = h('span.hint');
@@ -219,8 +244,7 @@ function importForm(view) {
       descr.value = filled.descrB64;
       pubkey.value = filled.pubkey;
       type.value = filled.type;
-      mode.value = filled.mode ?? mode.value;
-      modeBox.hidden = !NIST.includes(type.value);
+      uses.set(type.value, filled.mode);
       said.className = 'hint';
       said.textContent = filled.note ? `From whoever sent it: ${filled.note}` : 'Filled in from the share code.';
     } catch (e) {
@@ -231,12 +255,12 @@ function importForm(view) {
 
   const submit = (e) => {
     e.preventDefault();
-    view.import({ label: label.value.trim(), type: type.value, mode: NIST.includes(type.value) ? mode.value : null, pubkey: pubkey.value, descr: descr.value.trim() });
+    view.import({ label: label.value.trim(), type: type.value, mode: uses.value(), pubkey: pubkey.value, descr: descr.value.trim() });
   };
   return formCard(view, 'Import public key', 'Someone else’s half',
     'An imported key is public: the module can verify signatures with it and agree secrets against it, and anyone who reads the module learns nothing they could not already know.',
     [field('Label', label, null, { counter: labelCount }), field('Type', type),
-     field('Description (base64)', descr, 'The field as bytes — a share code fills it in.', { counter: b64Count }), modeBox,
+     field('Description (base64)', descr, 'The field as bytes — a share code fills it in.', { counter: b64Count }), uses.box,
      h('div', { style: 'grid-column: 1 / -1;' }, field('Public key', pubkey, 'Raw bytes for 25519/448, a compressed SEC1 point for the NIST curves.', { copy: true })),
      h('div', { style: 'grid-column: 1 / -1;' }, field('Share code', code, null),
        h('div.row', { style: 'margin-top: 10px;' }, h('button.button.small.plain', { type: 'button', onclick: useCode }, 'Read the share code'), said))],

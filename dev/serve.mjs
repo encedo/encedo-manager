@@ -170,7 +170,8 @@ const listed = (keys) => keys.map(({ pubkey, ...rest }) => rest);   // the list 
  * NIST curves, which can do both, are told which by a `mode`.
  */
 const USES = { CURVE25519: 'ECDH', CURVE448: 'ECDH', ED25519: 'ExDSA', ED448: 'ExDSA' };
-const usesFor = (type, mode = null) => mode ?? USES[type] ?? null;
+// Ed25519 told to agree as well keeps signing: the module reports ECDH,ExDSA for ECDH.
+const usesFor = (type, mode = null) => (type === 'ED25519' && mode?.includes('ECDH') ? 'ECDH,ExDSA' : mode ?? USES[type] ?? null);
 /**
  * A paired phone's key: the description is 'EXTAID' followed by the bytes the
  * pid is the base64 of, so that the field's base64 reads 'RVhUQUlE' + pid —
