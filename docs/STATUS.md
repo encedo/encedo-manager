@@ -1,24 +1,26 @@
 # Manager 2.0 — where it stands
 
-Last updated 2026-09-13, branch `main`, published. What the Manager built on hem-sdk-js has,
+Last updated 2026-11-30, branch `main` at 2.0.5 (the last release is 2.0.4). What the Manager built on hem-sdk-js has,
 what Manager v1 had that it does not, and the order the rest is planned in.
 The SDK mapping behind it is in [SDK-MAPPING.md](SDK-MAPPING.md); how to run
 and test it is in the [README](../README.md).
 
 ## Built and tested
 
-Every screen the menu names. 62 session tests and a browser smoke run against
-the mock; the phone paths were tried on a real PPA with the Authenticator v2
-app, which is how the missing `exp` on a phone request came to light. The
-software update, a personalisation and a release on the module have not been
-tried on hardware yet.
+Every screen the menu names. 75 session and QR tests and a browser smoke run
+against the mock; the phone paths were tried on a real PPA with the
+Authenticator v2 app, which is how the missing `exp` on a phone request came to
+light. A release signed by the CI was installed on a PPA (2026-11-18: its `uis`
+is the SHA-256 of its manifest), and a reboot on a PPA is what found the stale
+token and the missing clock (2026-11-25). A firmware update and a
+personalisation from the box have not been tried on hardware yet.
 
 | Screen | What it does |
 | --- | --- |
-| Sign-in | Password; the phone whenever the backend answers, first when a phone is paired; the 24 words as an alternative; air-gapped notice. DEV-535: a sign-in is the token alone (the configuration is read when Settings shows, the phones when the Phones page does); calls name no scope, the SDK picks the token and asks through the session; the status every 15 s, the check-in every 5 minutes; a reboot is told by the module's spk in the SDK, which asks for the password again |
+| Sign-in | Password; the phone whenever the backend answers, first when a phone is paired; the 24 words as an alternative; air-gapped notice. DEV-535: a sign-in is the token alone (the configuration is read when Settings shows, the phones when the Phones page does); calls name no scope, the SDK picks the token and asks through the session; the status every 15 s, the check-in every 5 minutes; a reboot is told by the module's spk in the SDK, which asks for the password again. A module just started has no clock and refuses a token: the check-in is made before one (2.0.3). Nothing repaints under an open password question (2.0.4) |
 | Overview | Module, firmware and update flag, backend, drives, paired phones, uptime, "needs you" |
 | Secure drive | Unlock read-only or read-write, lock |
-| Keychain | Sorted, searched, paged; a key opens under its own row: public half, description as bytes, rename, delete, share code with QR or by e-mail; create, import, read a pasted share code |
+| Keychain | Sorted, searched, paged; a key opens under its own row: public half, description as bytes, rename, delete, share code with QR or by e-mail; create, import, read a pasted share code. What a key may do is always shown and can be changed only where the type leaves a choice: a NIST curve signs, agrees or both, Ed25519 signs or both; every other type shows its one use, greyed out (2.0.5) |
 | Paired phones | Read out of the keychain and checked against the broker (a phone in one place only is shown as such); pairing by QR drawn here, or, on the phone the Manager runs on, Open in Authenticator (`encedo-auth://pair?qr=<base64url of the QR text>`) and Copy link (Paste code in the app); unpairing takes both halves — a 4xx from the broker asks "Do it anyway?" and, on yes, the key goes regardless |
 | Operation log | File index; the logger key checked against a nonce of ours the module signs; every line's signature (format v2) checked in the browser; entries read into words; the file still being written shown as such |
 | Hardware | Version, what signed the firmware and bootloader, temperature while the page is open, the module's self-test, the scopes this browser holds (and "forget them"), a reboot that asks twice |
@@ -39,7 +41,9 @@ a password change without the password leaving the browser.
    the bootloader version and nothing more until the firmware and the backend
    say how a bootloader is updated.
 2. **Renaming a paired phone** (`device_edit`). A phone is a key, so this is a
-   rename in the phone's row. Small.
+   rename in the phone's row. Small, and possible now: firmware with DEV-519
+   keeps a description that is not sent, and the SDK's `renameKey` sends it
+   only when it changed.
 3. **EPA.** Required, not optional (owner, 2026-09-13). `state.model` already
    tells one from a PPA and the personalisation skips the drive layout and the
    format wait for it. What is left is the rest of the differences, and they
@@ -75,12 +79,117 @@ a password change without the password leaving the browser.
   Manager sits at the root of the repository, and `dist/` is built for the
   module rather than committed.
 
-## Next
+## Next: the polish plan (agreed 2026-11-30)
 
-A live run on a module: a release on it, the software update, a personalisation
-from the box, and a key of each 25519 type since `mode` stopped being sent.
-Then EPA, which starts with `cname` in the SDK, then renaming a phone. Trusted
-Apps and the auxiliary pages are writing, not building: they wait on copy.
+Every screen is built; what is left is making it work well. The plan was
+agreed with the owner on 2026-11-30, in this order. Testing on a live module
+moves to the HEM Playground, and the hem-playground session takes it over.
+
+### A. Version and release site
+
+- **The version is `2.0.6-<hash>`**, the short hash of the commit built. The
+  number is no longer counted up for each release; the hash tells two apart.
+  `app/version.js` keeps `2.0.6` and the build adds the hash (it cannot be
+  written into the commit it names). A dirty tree builds as `-dirty`, and
+  `npm run pack` refuses it.
+- The tag is the same `2.0.6-<hash>`; `pack.mjs latest` checks that it names
+  the version and the commit built.
+- **"Newer" is not a semver comparison.** Semver ranks `2.0.6-abc` below
+  `2.0.6` and compares hashes as text. A release is offered when its `uis`
+  differs from the installed one and it was `published` later.
+- **The release site is trimmed:** the release marked Latest and the five
+  before it. The site is rebuilt from the releases on every run, so this is a
+  rule in `pack.mjs site`; older releases stay on GitHub, to be deleted by hand.
+- The first release on this scheme replaces 2.0.5. It is tried on the
+  Playground before the Playground's `manager/` is moved to it.
+
+### B. Tests on the HEM Playground (the hem-playground session)
+
+- The owner makes test modules: one personalised, with keys, and one left in
+  its box. Their passwords live in the environment, never in a repository.
+- A headless Chromium run against
+  `?hem=https://<prefix>.playground.ence.do`: sign in with the password,
+  every screen, the keychain (create, import, then derive and trying a key),
+  the log verified, the drive, a password change and back, a wipe, the
+  Playground personalisation and a sign-in again. The wipe is the Manager's
+  own, so the run needs no admin panel.
+- The phone next: `ExtAuth_Simulator.php` from hem-api-tester as the phone,
+  through the real api.encedo.com; whether it can take a pairing QR's text is
+  to be found out.
+- Run by hand, with screenshots; the mock smoke stays the check in CI.
+- What the Playground cannot show: USB, the drive, a firmware install, TLS.
+  A short checklist covers those on a PPA, by hand.
+
+### C. The flows (the main work, alongside the rest)
+
+- **Sign-in and the phone first.** The check-in and `hasExtAuth` run one after
+  the other after the probe, so the phone button arrives late and the form
+  jumps. They start together and at once; the button's place is kept, saying
+  the backend is being asked; the last answer for this module is remembered as
+  a hint, so the button is there from the start.
+- Then every screen, on the mock and on the Playground: screenshots, times,
+  what jumps or waits. A list, the owner's own points added, an order agreed.
+
+### D. Keychain
+
+- **Derive**, beside Create and Import: over ECDH with a peer (an imported key,
+  or a public key pasted) or from an HMAC parent.
+- **Try a key**, under its row; the operation follows the type:
+
+| Type | Operation | Shows |
+| --- | --- | --- |
+| ED25519, ED448, ML-DSA, NIST (ExDSA) | Sign text or hex; check a pasted signature | The signature; valid or not |
+| CURVE25519, CURVE448, NIST (ECDH) | Agree with a pasted public key or another key in the module (`ecdhHkdf`; the raw secret only under the raw ECDH policy) | The derived secret |
+| ML-KEM | Encapsulate to the key, then decapsulate | That the two secrets match |
+| AES | Encrypt and decrypt text | The ciphertext; the text back unchanged |
+| SHA2, SHA3 (HMAC) | HMAC of a message and its check; `kdf` (HKDF or SP 800-108) | The result in hex |
+
+  Each operation asks for its scope as any other does, by password or phone.
+  Results stay in the page and are written nowhere. On a PPA and a Playground
+  module alike.
+- Not in the Manager: HPKE and X-Wing, which are cryptography for
+  applications.
+
+### E. One-time passwords, a section of its own
+
+A menu entry beside the Keychain: a SHA1 seed made in the module, its current
+code (`otp`) and a code checked (`otpVerify`). Open: how a seed is shared. The
+module imports no secrets, so the likely way is a seed derived over ECDH with
+the Authenticator's key, the phone showing the codes and the module checking
+them. The owner to confirm.
+
+### F. Hardware
+
+- **An originality test**, on demand: `getAttestation` with a nonce of ours,
+  then `attest.validate` and `verifyDevice`. Offered under the same condition as
+  updates: a Manager served by a PPA, with the internet answering. This
+  reverses the decision of 2026-11-25 that the Manager calls no attest. Green
+  for a genuine PPA (issued by the Custody CA), rust with the reason otherwise.
+  To check first: that attest.encedo.com answers a page on the module's origin
+  (CORS).
+- **Key storage reclaim:** the dry-run report (`defragCheck`), then the
+  reclaim at the next boot (`defragStart`), asked twice as Reboot is. A 409
+  shows the unreadable records.
+- **No shutdown.** If it ever comes, it goes beside Reboot.
+
+### G. Firmware over USB (Web Serial)
+
+Hardware, as a service step: `rebootToUsbMode`, then the person picks the COM
+port (Web Serial: Chrome and Edge only), the page sends the Intel HEX, waits
+for the boot and reads the status and the version. The HEX from a file (air
+gapped) or downloaded. It may also be the way a bootloader is updated.
+**Waiting on the protocol:** hem-api-tester's T-7.1 sends the HEX with a
+terminal on Windows, but its Linux tool `blbx` holds `bootloader_send_hex` and
+a `MAINPOWERBACK` string, which suggests a handshake. Its source or a
+description is needed. Neither the Playground nor the smoke can run it: by
+hand on a PPA.
+
+Provisioning and bootstrap stay with the production automation.
+
+### After the plan
+
+EPA, which starts with `cname` in the SDK; renaming a phone; Trusted Apps and
+the auxiliary pages, which wait on copy.
 
 ### To do: a module without TLS (diagnostic screen)
 
