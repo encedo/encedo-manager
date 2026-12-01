@@ -472,12 +472,15 @@ export class Session extends EventTarget {
    * one-time link, and `onQrCode` gets the exact JSON the Encedo Mobile
    * Authenticator scans: that link, a hash of the challenge, and who the
    * module belongs to. Then this waits for the phone; `signal` gives up.
+   * When the phone answers, `onReply(code)` gets the six digits it shows
+   * (pairingCode of its reply) and resolves true when the person says they
+   * match; false stops the pairing before the module learns the phone's key.
    * Once the module has checked the phone's reply, the phone is a key in the
    * keychain and a subscriber at the broker, and both lists are read again.
    */
-  async pairPhone({ onQrCode = null, onPending = null, signal = null, pollInterval = 2000, pollTimeout = 60_000 } = {}) {
+  async pairPhone({ onQrCode = null, onReply = null, onPending = null, signal = null, pollInterval = 2000, pollTimeout = 60_000 } = {}) {
     if (!this.state.online) throw new HemError('The Encedo backend is unreachable', { code: 'broker_error' });
-    const result = await this.hem.registerExtAuth(undefined, { onQrCode, onPending, signal, pollInterval, pollTimeout });
+    const result = await this.hem.registerExtAuth(undefined, { onQrCode, onReply, onPending, signal, pollInterval, pollTimeout });
     await this.loadKeys();
     await this.refreshPhones().catch((e) => { if (!(e instanceof HemError)) throw e; });
     return result;
@@ -1284,6 +1287,7 @@ export function describeError(e) {
     case 'log_in_progress': return 'The module is still writing this file. It can be read once that session ends.';
     case 'auth_password_required': return 'Sign in with the password first.';
     case 'ext_register_error': return 'The module did not start the pairing.';
+    case 'pair_refused': return 'Pairing stopped: the code on the phone was not the one shown here, so the module did not take its key.';
     case 'broker_refused': return e.message;
     case 'init_failed': return 'The module did not accept the personalisation.';
     case 'update_busy': return 'Another update is in progress.';

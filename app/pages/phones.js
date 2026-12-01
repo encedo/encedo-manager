@@ -9,7 +9,7 @@ import { qrSvg } from '../qr.js';
 const STEPS = [
   ['Install Encedo Mobile Authenticator', ' from Google Play or the App Store.'],
   ['Scan this code', ' in the app. It carries a one-time link and a hash of the module’s challenge.'],
-  ['Confirm on the phone.', ' The module checks the phone’s reply before the pairing is kept.'],
+  ['Compare the code.', ' After you confirm on the phone it shows six digits; the module takes the phone’s key only when this page shows the same.'],
 ];
 
 export function renderPhones(session, view) {
@@ -107,6 +107,7 @@ function pairCard(session, view) {
 }
 
 function pairingCard(pairing, view) {
+  if (pairing.code) return codeCard(pairing, view);
   const left = Math.max(0, Math.ceil((pairing.deadline - Date.now()) / 1000));
   let qr = null;
   if (pairing.qrText) {
@@ -127,6 +128,22 @@ function pairingCard(pairing, view) {
               h('figure.qr', {}, qr, h('figcaption', {}, 'One-time. It stops working when the timer runs out or you cancel.')),
               copyLink(pairing.qrText))
           : null)));
+}
+
+/** The phone has answered: the same six digits on both screens, or the pairing stops here. */
+function codeCard(pairing, view) {
+  const code = `${pairing.code.slice(0, 3)} ${pairing.code.slice(3)}`;
+  const waiting = !pairing.decide;
+  return h('div.card', {},
+    h('div.card-head', {}, h('span', {}, 'Pair a phone'), h('span.v', {}, 'compare the code')),
+    h('div.card-body', {},
+      h('div.stack', {},
+        h('p', {}, 'The phone shows a pairing code under Paired. Is it this one?'),
+        h('p.mono', { style: 'font-size: 32px; letter-spacing: .08em; margin: 0;' }, code),
+        h('p.soft', { style: 'font-size: 14px;' }, 'Another code means another phone answered the QR code. Stop, and the module never takes its key.'),
+        h('div.row', {},
+          h('button.button.exposed', { type: 'button', disabled: waiting || null, onclick: () => view.codeMatches(false) }, 'No, stop'),
+          h('button.button', { type: 'button', disabled: waiting || null, onclick: () => view.codeMatches(true) }, waiting ? 'Pairing…' : 'Yes, the same')))));
 }
 
 /**

@@ -5,7 +5,7 @@ import { describeError } from '../session.js';
 export function createPhonesView({ session, paint, keychain }) {
   let ticking = null;
   const view = {
-    pairing: null,            // { qrText, payload, deadline, cancel } while a QR is up
+    pairing: null,            // { qrText, payload, deadline, cancel, code, decide } while a QR is up
     confirmUnpair: null,      // pid the unpair button is waiting on
     busy: null,
     error: null,
@@ -16,7 +16,8 @@ export function createPhonesView({ session, paint, keychain }) {
       const ctl = new AbortController();
       const timeout = 60_000;
       Object.assign(view, {
-        pairing: { qrText: null, payload: null, deadline: Date.now() + timeout, cancel: () => ctl.abort() },
+        pairing: { qrText: null, payload: null, deadline: Date.now() + timeout, code: null, decide: null,
+          cancel: () => { view.pairing?.decide?.(false); ctl.abort(); } },
         busy: 'pair', error: null, notice: null, confirmUnpair: null,
       });
       paint();
@@ -29,6 +30,12 @@ export function createPhonesView({ session, paint, keychain }) {
             Object.assign(view.pairing, { qrText, payload });
             paint();
           },
+          // the phone answered: the person compares its code with this one before the module is told
+          onReply: (code) => new Promise((resolve) => {
+            if (!view.pairing) return resolve(false);
+            Object.assign(view.pairing, { code, decide: resolve });
+            paint();
+          }),
         });
         view.notice = 'Paired. The phone is a key in the keychain now, and sign-in offers it first.';
       } catch (e) {
@@ -38,6 +45,7 @@ export function createPhonesView({ session, paint, keychain }) {
       paint();
     },
     cancelPair() { view.pairing?.cancel(); },
+    codeMatches(yes) { const d = view.pairing?.decide; if (!d) return; view.pairing.decide = null; paint(); d(yes); },
 
     askUnpair(pid) { Object.assign(view, { confirmUnpair: pid, error: null, notice: null }); paint(); },
     cancelUnpair() { view.confirmUnpair = null; paint(); },

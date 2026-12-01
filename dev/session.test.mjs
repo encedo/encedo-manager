@@ -603,7 +603,9 @@ test('a phone is paired through a QR code that carries the link and a hash of th
   const before = s.pairedPhones().length;
   let qr = null;
   let pending = 0;
-  await s.pairPhone({ pollInterval: 5, onPending: () => pending++, onQrCode: (text, payload) => { qr = { text, payload }; } });
+  let code = null;
+  await s.pairPhone({ pollInterval: 5, onPending: () => pending++, onQrCode: (text, payload) => { qr = { text, payload }; }, onReply: (c) => { code = c; return true; } });
+  assert.match(code, /^\d{6}$/, 'the code of the phone\'s reply was asked about');
   assert.ok(qr, 'the QR was handed over');
   assert.deepEqual(JSON.parse(qr.text), qr.payload, 'the text is the payload, byte for byte');
   assert.deepEqual(Object.keys(qr.payload), ['link', 'hash', 'user', 'email', 'hostname'], 'in the order the app expects');
@@ -617,6 +619,11 @@ test('a phone is paired through a QR code that carries the link and a hash of th
   assert.equal(added.inKeychain, true);
   assert.equal(added.atBroker, true, 'the broker lists it too');
   assert.equal(s.state.paired, true);
+
+  // a code that does not match stops it before the module takes a key
+  await assert.rejects(s.pairPhone({ pollInterval: 5, onReply: () => false }), (e) => e.code === 'pair_refused');
+  await s.loadKeys();
+  assert.equal(s.pairedPhones().length, before + 1, 'no second key');
 
   // cancelling withdraws the request and leaves nothing behind
   const ctl = new AbortController();

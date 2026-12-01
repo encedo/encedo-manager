@@ -310,6 +310,10 @@ await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent
 if (!(await waitFor(`!!document.querySelector('figure.qr svg')`))) await fail('the pairing QR did not appear');
 if (!(await evaluate(`/\\d+ s left/.test(document.querySelector('.card-head .v')?.textContent ?? '') || [...document.querySelectorAll('.card-head .v')].some(v => /\\d+ s left/.test(v.textContent))`))) await fail('the pairing timer is not shown');
 await shot('smoke-phones-pairing.png');
+// the phone answers: the page shows its six-digit code and waits for the person
+if (!(await waitFor(`/^\\d{3} \\d{3}$/.test([...document.querySelectorAll('p.mono')].map(p => p.textContent).find(t => /^\\d{3} \\d{3}$/.test(t)) ?? '')`, 15000))) await fail('the pairing code was not shown');
+await shot('smoke-phones-code.png');
+await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Yes, the same').click(); true`);
 if (!(await waitFor(`document.body.textContent.includes('Paired. The phone is a key in the keychain now')`, 15000))) await fail('the mock phone did not pair');
 if (!(await waitFor(`document.querySelector('h1')?.textContent === '3 phones can answer for you.'`))) await fail('the new phone is not listed');
 await evaluate(`[...document.querySelectorAll('tbody tr:not(.detail)')][0].querySelector('td.actions button').click(); true`);
