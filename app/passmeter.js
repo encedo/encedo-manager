@@ -19,16 +19,27 @@
 //     is random letters and keeps its per-letter value;
 //   - the first separator is a small choice, the same one again is free;
 //   - digits are digits, a year is a year.
-// Four unrelated words clear the floor; two or three do not.
+// Three uncommon words, or twelve characters of all four kinds, are a good password;
+// four words or more are strong.
+//
+// The floor ("good") follows CERT Polska, NIST SP 800-63B rev. 4 and the BSI, for a
+// password an ordinary person can live with: at least 12 characters, nothing off a
+// breach list, not mostly a run or a repeat, and EITHER about 45 bits (three
+// uncommon words: decades for one GPU against 600 000 PBKDF2 rounds) OR all four
+// kinds of character, upper and lower case, a digit and a symbol, with more to it
+// than one word and a year.
 //
 // Enforced where a password is CHOSEN (personalisation, Settings), never at
 // sign-in: refusing to open a module would lock its owner out.
 
-/** 0 too weak | 1 weak | 2 almost | 3 strong — only 3 is accepted. */
-export const ENFORCE_MIN = 3;
+/** 0 too weak | 1 weak | 2 good | 3 strong — 2 and 3 are accepted. */
+export const ENFORCE_MIN = 2;
 
-/** Bucket edges in estimated bits (Onchato's): hours, decades on one GPU, never. */
-const EDGE = [28, 45, 60];
+export const MIN_LENGTH = 12;
+const WEAK_BITS = 28;      // below this, hours on one GPU
+const GOOD_BITS = 45;      // three uncommon words
+const MIXED_BITS = 32;     // four kinds of character, and more than one word and a year
+const STRONG_BITS = 60;    // four words and more
 
 const WORD_BITS = 15;      // a word out of ~32 000 (Polish and English, inflected forms)
 const SHORT_WORD_BITS = 10; // a word of up to three letters: kot, dom, sun
@@ -47,7 +58,7 @@ const COMMON = new Set([
   'monkey', 'killer', 'hunter', 'trustno1', 'freedom', 'whatever', 'sunshine', 'princess', 'iloveyou',
   'hello', 'football', 'baseball', 'summer', 'winter', 'computer', 'internet', 'google', 'system',
   'polska', 'misiek', 'kasia', 'kochanie', 'slonce', 'komputer', 'encedo', 'onchato',
-  'correcthorsebatterystaple', 'thequickbrownfoxjumpsoverthelazydog',
+  'correcthorsebatterystaple', 'thequickbrownfoxjumpsoverthelazydog', 'alamakota', 'kochamcie', 'zaq1@wsx',
 ]);
 
 const LEET = { '@': 'a', '4': 'a', '3': 'e', '1': 'l', '!': 'i', '0': 'o', '$': 's', '5': 's', '7': 't', '8': 'b' };
@@ -152,13 +163,16 @@ export function assessPassword(pw) {
   const chars = characterBits(pw);
   const { bits: wb, words } = wordBits(pw);
   const bits = Math.round(Math.min(chars, wb));
-  const score = bits < EDGE[0] ? 0 : bits < EDGE[1] ? 1 : bits < EDGE[2] ? 2 : 3;
+  const eff = effectiveLength(pw);
+  const patterned = eff < [...pw].length * 0.75;
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^a-zA-Z0-9]/].filter((r) => r.test(pw)).length;
+  const long = [...pw].length >= MIN_LENGTH;
+  const accepted = long && !patterned && (bits >= GOOD_BITS || (classes === 4 && bits >= MIXED_BITS));
+  const score = accepted ? (bits >= STRONG_BITS ? 3 : 2) : bits < WEAK_BITS ? 0 : 1;
   let advice = 'ok';
-  if (score < ENFORCE_MIN) {
-    const eff = effectiveLength(pw);
-    const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^a-zA-Z0-9]/].filter((r) => r.test(pw)).length;
-    advice = eff < pw.length * 0.75 ? 'patterns'
-      : pw.length < 10 ? 'short'
+  if (!accepted) {
+    advice = patterned ? 'patterns'
+      : !long ? 'short'
         : words >= 1 && wb <= chars ? 'few-words'
           : classes === 1 ? 'one-class' : 'short';
   }
