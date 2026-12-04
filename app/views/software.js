@@ -7,7 +7,8 @@ export function createSoftwareView({ session, paint, probeAgain }) {
     busy: null,
     error: null,
     notice: null,
-    file: null,               // a File picked for a manual firmware update
+    file: null,               // a File picked for a manual update
+    fileKind: 'firmware',     // what it is: firmware | manager
     ctl: null,                // AbortController of the update in flight
     describe: describeError,
 
@@ -31,14 +32,24 @@ export function createSoftwareView({ session, paint, probeAgain }) {
     install(kind, what) { return kind === 'manager' ? view.run(kind, { release: what }) : view.run(kind, { version: what }); },
     reload() { location.reload(); },
 
-    pickFile(file) { Object.assign(view, { file, error: null, notice: null }); paint(); },
-    dropFile() { view.file = null; paint(); },
+    fileSha: null,            // its SHA-256 in hex, said under the button
+
+    async pickFile(file, kind = 'firmware') {
+      Object.assign(view, { file, fileSha: null, fileKind: kind === 'manager' ? 'manager' : 'firmware', error: null, notice: null });
+      paint();
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+      if (view.file !== file) return;   // dropped or replaced meanwhile
+      view.fileSha = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+      paint();
+    },
+    dropFile() { Object.assign(view, { file: null, fileSha: null }); paint(); },
     async installFile() {
       const file = view.file;
       if (!file) return;
       const bytes = new Uint8Array(await file.arrayBuffer());
-      view.file = null;
-      return view.run('firmware', { bytes });
+      const kind = view.fileKind;
+      Object.assign(view, { file: null, fileSha: null, fileKind: 'firmware' });
+      return view.run(kind, { bytes });
     },
 
     async run(kind, { version = null, release = null, bytes = null }) {
@@ -48,7 +59,9 @@ export function createSoftwareView({ session, paint, probeAgain }) {
       try {
         if (kind === 'firmware') {
           await session.updateFirmware({ version, bytes, signal: ctl.signal });
-          probeAgain();                       // the module reboots; this page waits for it
+          view.ctl = null;
+          await probeAgain();                 // the module reboots; this page waits for it
+          if (session.state.update?.step === 'done') session.clearUpdate();
         } else {
           await session.updateManager({ release, bytes, signal: ctl.signal });
           setTimeout(() => location.reload(), 2500);
@@ -65,7 +78,7 @@ export function createSoftwareView({ session, paint, probeAgain }) {
 
     reset() {
       view.ctl?.abort();
-      Object.assign(view, { busy: null, error: null, notice: null, file: null, ctl: null });
+      Object.assign(view, { busy: null, error: null, notice: null, file: null, fileKind: 'firmware', ctl: null });
     },
   };
 

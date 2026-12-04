@@ -108,7 +108,7 @@ function passwordCard(session, view) {
   // with the 24 words it does not - that is how a forgotten password is replaced.
   const master = session.state.master;
   const current = master ? null : h('input', { type: 'password', autocomplete: 'current-password', required: true });
-  const next = h('input', { type: 'password', autocomplete: 'new-password', required: true });
+  const next = h('input', { id: 'new-password', type: 'password', autocomplete: 'new-password', required: true });
   const again = h('input', { type: 'password', autocomplete: 'new-password', required: true });
   const busy = view.busy === 'password';
 

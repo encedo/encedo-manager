@@ -35,6 +35,7 @@ export class Session extends EventTarget {
       model: null,             // 'ppa' | 'epa', read off the version once the module answers
       playground: false,       // a virtual module of the HEM Playground (see isPlayground)
       attempts: 0,
+      rebootingSince: null,    // when an installed firmware sent the module away
       lastError: null,         // HemError from the last failed probe or action
       version: null,           // getVersion()
       status: null,            // getStatus()
@@ -104,7 +105,7 @@ export class Session extends EventTarget {
     // field a personalised module never sends. Nothing opens it until then.
     const phase = isUnpersonalised(status) ? 'unpersonalised'
       : this.state.phase === 'unpersonalised' ? 'reachable' : this.state.phase;
-    this.#set({ status, health, online, paired, phase, checkedInAt, lastError: null });
+    this.#set({ status, health, online, paired, phase, checkedInAt, lastError: null, rebootingSince: null });
     if (online && phase !== 'unpersonalised') await this.checkPaired();
   }
 
@@ -132,9 +133,15 @@ export class Session extends EventTarget {
    * in the meantime changes the answer. Null when the broker could not say.
    */
   async checkPaired() {
-    if (!this.state.online) { this.#set({ paired: null }); return null; }
+    // The module itself first: a paired phone is a key whose description starts
+    // with EXTAID, and an anonymous search finds it when allow_keysearch is on.
+    // The broker may remember a pairing from before a reset; the module does not.
     let paired = null;
-    try { paired = await this.hem.hasExtAuth(); } catch (e) { if (!(e instanceof HemError)) throw e; }
+    try { paired = (await this.hem.searchKeys(null, 'EXTAID', { limit: 1 })).list.length > 0; }
+    catch (e) { if (!(e instanceof HemError)) throw e; }
+    if (paired === null && this.state.online) {
+      try { paired = await this.hem.hasExtAuth(); } catch (e) { if (!(e instanceof HemError)) throw e; }
+    }
     this.#set({ paired });
     return paired;
   }
@@ -161,8 +168,29 @@ export class Session extends EventTarget {
   async signInWithPhone({ signal = null, onPending = null, pollTimeout = 180_000 } = {}) {
     this.hem.clearKeys();   // DEV-535
     await this.#ensureClock();
-    await this.hem.authorizeRemote(SIGNIN_SCOPE, { pollInterval: 2000, pollTimeout, onPending, signal });
+    try {
+      await this.hem.authorizeRemote(SIGNIN_SCOPE, { pollInterval: 2000, pollTimeout, onPending, signal });
+    } catch (e) {
+      // the broker said a phone is paired, then has none to ask: a pairing it remembers from before a reset
+      if (e instanceof HemError && /^http_4/.test(e.code ?? '') && /\/notify\//.test(e.message)) {
+        this.#set({ paired: false });
+        throw new HemError('No phone to ask', { code: 'no_phone' });
+      }
+      throw e;
+    }
     this.#afterSignIn('phone');
+  }
+
+  /**
+   * Sign in with the 24 words, when the password is lost. What follows is
+   * authorised by the master secret, so Settings can set a new password without
+   * the old one.
+   */
+  async signInWithMaster(mnemonic) {
+    this.hem.clearKeys();   // DEV-535
+    await this.#ensureClock();
+    await this.authorizeMaster(String(mnemonic ?? '').trim().toLowerCase().split(/\s+/).join(' '));
+    this.#afterSignIn('master');
   }
 
   /**
@@ -550,8 +578,9 @@ export class Session extends EventTarget {
     if (source === 'pages' && !this.offersManagerUpdate) throw new HemError('Only the Manager a PPA serves itself is updated here', { code: 'not_served_by_module' });
     if (source === 'pages' && !release) throw new HemError('Nothing newer to install', { code: 'nothing_newer' });
     if (release) version = release.version;
-    const step = (patch) => this.#set({ update: { ...this.state.update, ...patch } });
-    this.#set({ update: { kind, source, version, step: source === 'file' ? 'upload' : 'download', loaded: 0, total: bytes?.length ?? 0, size: bytes?.length ?? 0, result: null, error: null } });
+    // `since` is when the current step began: the page counts the seconds of the long ones
+    const step = (patch) => this.#set({ update: { ...this.state.update, ...patch, ...(patch.step && patch.step !== this.state.update?.step ? { since: Date.now() } : {}) } });
+    this.#set({ update: { kind, source, version, step: source === 'file' ? 'upload' : 'download', since: Date.now(), loaded: 0, total: bytes?.length ?? 0, size: bytes?.length ?? 0, result: null, error: null } });
     try {
       // An unpersonalised module takes an upgrade without a token — that is how
       // a module that shipped with old firmware gets current before its first use.
@@ -576,7 +605,12 @@ export class Session extends EventTarget {
         // The module reboots into the new firmware. Everything unlocked locks and every token dies with it.
         this.hem.clearKeys();
         step({ step: 'done' });
-        this.#set({ phase: 'probing', attempts: 0, status: null, keys: null, logs: null, selftest: null, mode: null, config: null, master: false });
+        // It answers for a moment longer on the old firmware: a probe now would find it
+        // up and nothing would look again (2026-12-04, PPA). Wait until it is gone.
+        // Installing takes a dozen seconds or so before the module drops away (2026-12-04, PPA).
+        await this.#waitGone({ signal, maxMs: 60_000 });
+        // Then it is away for up to 45 s: the page says it is restarting, not that it does not answer.
+        this.#set({ phase: 'probing', attempts: 0, rebootingSince: Date.now(), status: null, keys: null, logs: null, selftest: null, mode: null, config: null, master: false });
       } else {
         await this.hem.installUi(token);
         step({ step: 'done' });
@@ -585,6 +619,20 @@ export class Session extends EventTarget {
     } catch (e) {
       step({ step: 'failed', error: e });
       throw e;
+    }
+  }
+
+  /** Ask for the version until the module stops answering, or `maxMs` passes. */
+  async #waitGone({ signal = null, maxMs = 60_000, intervalMs = 1500 } = {}) {
+    const until = Date.now() + maxMs;
+    let misses = 0;
+    while (Date.now() < until) {
+      try { await this.hem.getVersion({ timeoutMs: 2000, signal }); misses = 0; }
+      catch (e) {
+        if (e instanceof HemError && e.code === 'aborted' && signal?.aborted) throw e;
+        if (++misses >= 2) return;   // one lost answer is not a reboot; two in a row are
+      }
+      await sleep(intervalMs, signal);
     }
   }
 
@@ -651,16 +699,65 @@ export class Session extends EventTarget {
 
   // -- personalisation -----------------------------------------------------------
 
-  /** The prefixes the broker hands out for free: ['my', 'dev', ...]. None while offline. */
+  /**
+   * The names the broker hands out for free, and the address they all point at
+   * in the ence.do DNS: { names: ['my', 'dev', ...], ip: '192.168.7.1' }. A
+   * module under one of them keeps that address. Offline: no names, the address
+   * my.ence.do has.
+   */
   async domainPredefs() {
-    if (!this.state.online) return [];
+    const none = { names: [], ip: DEFAULT_IP };
+    if (!this.state.online) return none;
     try {
       const answer = await this.hem.broker.domainPredefs();
-      return Array.isArray(answer?.prefix) ? answer.prefix : [];
+      const ip = typeof answer?.ip === 'string' && answer.ip ? answer.ip.replace(/\/\d+$/, '') : DEFAULT_IP;
+      return { names: Array.isArray(answer?.prefix) ? answer.prefix : [], ip };
     } catch (e) {
       if (!(e instanceof HemError)) throw e;
-      return [];
+      return none;
     }
+  }
+
+  /**
+   * How the module gets its name:
+   *   fixed  - a playground module keeps the playground's;
+   *   keep   - air-gapped, it keeps the one it has (my.ence.do, an EPA its technical name);
+   *   list   - one of the broker's names, at the address they all point at;
+   *   ence   - a name of the owner's own under ence.do: registered with a CSR; a name that
+   *            is taken is confirmed by a link to the e-mail it is registered with;
+   *   domain - a domain outside ence.do: the module makes a key and a CSR, the owner has it
+   *            signed and imports the certificate (importCertificate). No broker.
+   */
+  nameMode(fields, { online = this.state.online === true } = {}) {
+    if (this.state.playground) return 'fixed';
+    const mode = fields.nameMode ?? (fields.custom ? 'ence' : 'list');
+    if (mode === 'domain') return 'domain';
+    if (!online) return 'keep';
+    if (mode === 'list' && this.state.model === 'epa') return 'ence';   // an EPA has no list to pick from
+    return mode === 'ence' ? 'ence' : 'list';
+  }
+
+  /**
+   * The name the module answers at now: an EPA's technical name (<id>.cloud.ence.do),
+   * read off the address this Manager reaches it at, as Manager v1 did; a PPA out of
+   * the box is my.ence.do.
+   */
+  currentName() {
+    if (this.state.playground || this.state.model === 'epa') return new URL(this.urls.hem).hostname;
+    return 'my.ence.do';
+  }
+
+  /**
+   * Import the certificate for a domain of the owner's own: PEM, base64 DER or bytes.
+   * The module checks it against the key gen_csr made for its hostname. During the
+   * personalisation the init's token carries it; afterwards the SDK picks one.
+   */
+  async importCertificate(input) {
+    const crt = certificateDer(input);
+    const token = this.state.setup?.result?.token;
+    await this.hem.setConfig(token ?? undefined, { tls: { crt } });
+    if (token) this.#set({ setup: { ...this.state.setup, result: { ...this.state.setup.result, tls: { crt } } } });
+    else await this.refreshConfig().catch(() => {});
   }
 
   /**
@@ -682,10 +779,17 @@ export class Session extends EventTarget {
     // A playground module has its name and certificate from the playground: it keeps
     // both, and nothing is registered with the Encedo backend for it.
     const playground = this.state.playground;
+    const epa = this.state.model === 'epa';
     const online = this.state.online === true && !playground;
-    const custom = Boolean(fields.custom) && online;
-    const prefix = online ? String(fields.prefix || 'my').trim() : 'my';
-    const hostname = playground ? new URL(this.urls.hem).hostname : `${prefix}.ence.do`;
+    const mode = this.nameMode(fields, { online });
+    const prefix = String(fields.prefix || 'my').trim();
+    const hostname = mode === 'fixed' || mode === 'keep' ? this.currentName()
+      : mode === 'domain' ? String(fields.domain).trim().toLowerCase()
+        : `${prefix}.ence.do`;
+    const register = mode === 'list' || mode === 'ence';
+    const custom = mode === 'ence' || mode === 'domain';   // the module makes a key and a CSR for the name
+    // a name or domain of the owner's own is registered to its owner's e-mail
+    if (custom && !isEmail(fields.email)) throw new HemError('A name or domain of your own needs an e-mail', { code: 'email_required' });
     const progress = (step, status = null) => this.#set({ setup: { ...this.state.setup, step, status } });
     this.#set({ setup: { step: 'words', status: null, fields: { ...fields, hostname }, result: null, error: null } });
 
@@ -696,15 +800,15 @@ export class Session extends EventTarget {
         user: String(fields.user ?? '').trim(),
         email: String(fields.email ?? '').trim(),
         hostname,
-        ip: fields.ip || '192.168.7.1',
-        dnsd: false,
         trusted_ts: Boolean(fields.trusted_ts),
         trusted_backend: Boolean(fields.trusted_backend),
         allow_keysearch: Boolean(fields.allow_keysearch),
-        origin: '*',
+        origin: String(fields.origin ?? '*').trim() || '*',
         ctx: 0,
       };
-      if (this.state.model !== 'epa') {          // an EPA has no drive to lay out
+      if (!epa) {          // an EPA has no USB network and no drive to lay out
+        cfg.ip = fields.ip || DEFAULT_IP;
+        cfg.dnsd = false;
         cfg.storage_mode = fields.storage_mode ?? 0x51;
         cfg.storage_disk0size = fields.storage_disk0size ?? 8388608;
       }
@@ -713,7 +817,7 @@ export class Session extends EventTarget {
       if (policy.length) cfg.policy = policy;
       const init = await this.hem.initialize({ mnemonic: words }, fields.password, cfg);
       if (!init?.token) throw new HemError('The module accepted nothing', { code: 'init_failed' });
-      const result = { words, token: init.token, instanceid: init.instanceid ?? null, hostname, genuine: init.genuine ?? null, csr: init.csr ?? null, tls: null, rebootRequired: !playground && hostname !== 'my.ence.do', config: null };
+      const result = { words, token: init.token, instanceid: init.instanceid ?? null, hostname, genuine: init.genuine ?? null, csr: init.csr ?? null, tls: null, rebootRequired: !playground && hostname !== this.currentName(), ownDomain: mode === 'domain', config: null };
       this.#set({ setup: { ...this.state.setup, result } });
       // The ids the proof document names (eid, devid, eid_sign) live in the config.
       try { result.config = await this.hem.getConfig(init.token); } catch (e) { if (!(e instanceof HemError)) throw e; }
@@ -721,9 +825,10 @@ export class Session extends EventTarget {
       progress('format');
       await this.#waitFormatted(signal);
 
-      if (online) {
+      if (online && register) {
         progress('domain');
-        const tls = await this.#registerAfterInit(result, prefix, custom, cfg.ip, { signal, pollInterval, onPending: (status) => progress('email', status) });
+        const where = epa ? { cname: this.currentName() } : { ip: cfg.ip };
+        const tls = await this.#registerAfterInit(result, prefix, custom, where, { signal, pollInterval, onPending: (status) => progress('email', status) });
         progress('tls');
         const answer = await this.hem.setConfig(result.token, { tls });
         result.tls = tls;
@@ -743,14 +848,14 @@ export class Session extends EventTarget {
    * once; the other waits for the e-mail click. Without an attestation from
    * the init, the SDK's registerDomain fetches one from the auth challenge.
    */
-  async #registerAfterInit(result, prefix, custom, ip, { signal, pollInterval, onPending }) {
+  async #registerAfterInit(result, prefix, custom, { ip = null, cname = null }, { signal, pollInterval, onPending }) {
     const broker = this.hem.broker;
     if (result.genuine && (!custom || result.csr)) {
-      let tls = await broker.domainRegister(prefix, { genuine: result.genuine, csr: custom ? result.csr : null, ip });
-      if (!tls?.crt && tls?.id) tls = await broker.waitDomain(tls.id, { pollInterval, pollTimeout: 240_000, onPending, signal });
+      let tls = await broker.domainRegister(prefix, { genuine: result.genuine, csr: custom ? result.csr : null, ip, cname });
+      if (!tls?.crt && tls?.id) tls = await broker.waitDomain(tls.id, { pollInterval, pollTimeout: 600_000, onPending, signal });
       return tls;
     }
-    return this.hem.registerDomain(result.token, prefix, { ip, newCertificate: custom, pollInterval, onPending, signal });
+    return this.hem.registerDomain(result.token, prefix, { ip, cname, newCertificate: custom, pollInterval, pollTimeout: 600_000, onPending, signal });
   }
 
   /** A PPA formats its drive after the init; `format` in the status says how far it is. */
@@ -902,6 +1007,13 @@ export class Session extends EventTarget {
     const nonce = crypto.getRandomValues(new Uint8Array(32));
     const loggerKey = await this.hem.getLoggerKey(undefined, { nonce });
     const signed = await verifyLoggerKey(loggerKey, nonce);
+    // An EPA stores no log: each line goes to the MQTT broker as it is written, and
+    // logger/list is 404 there. The key, which the broker's copy is checked against, it has.
+    if (this.state.model === 'epa') {
+      const logs = { ids: [], current: null, key: loggerKey.key ?? '', signed, total: 0, epa: true };
+      this.#set({ logs, lastError: null });
+      return logs;
+    }
 
     let page = await this.hem.listLogFiles();
     const ids = [...(page.id ?? [])];
@@ -1001,6 +1113,116 @@ export const POLICIES = [
  * playground's, so personalisation leaves them as they are.
  */
 export const isPlayground = (version) => /-sim$/i.test(String(version?.fwv ?? '').trim());
+
+/** The address every name under ence.do the broker hands out points at, and the one a module comes with. */
+export const DEFAULT_IP = '192.168.7.1';
+
+/**
+ * CORS, as the firmware reads `origin` (api.c cors_check_origin): a list
+ * separated by spaces, at most 127 characters; `*` is anyone, `*.domain` is
+ * exactly one more label in front of domain (no port), anything else is an
+ * exact host[:port], compared without the scheme and ignoring case. A page
+ * whose origin is not on it gets 412 for every request.
+ */
+export const ORIGIN_MAX = 127;
+export const DEFAULT_ORIGINS = ['*.ence.do', '*.encedo.com', '*.onchato.com', 'encedo.github.io'];
+/** A playground module also lets in the playground's own pages: `*.ence.do` is one label, so it does not cover manager.playground.ence.do. */
+export const PLAYGROUND_ORIGINS = ['*.playground.ence.do', ...DEFAULT_ORIGINS];
+
+const HOST_LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+const ORIGIN_ENTRY = new RegExp(`^(?:\\*|\\*\\.${HOST_LABEL}(?:\\.${HOST_LABEL})+|${HOST_LABEL}(?:\\.${HOST_LABEL})*(?::\\d{1,5})?)$`);
+
+export const originEntries = (text) => String(text ?? '').trim().split(/\s+/).filter(Boolean);
+
+/** Does the list let a page at `host` (host[:port], as location.host gives it) in? */
+export function originAllows(text, host) {
+  const h = String(host ?? '').toLowerCase();
+  return originEntries(text).some((raw) => {
+    const e = raw.toLowerCase();
+    if (e === '*') return true;
+    if (e.startsWith('*.')) {
+      if (h.includes(':')) return false;
+      const rest = h.slice(h.indexOf('.') + 1);
+      return h.indexOf('.') > 0 && rest === e.slice(2);
+    }
+    return e === h;
+  });
+}
+
+/**
+ * What is wrong with an origin list, for the field to say while it is typed:
+ * { length, over, bad: [entries that are not host[:port], *.domain or *], missing: [hosts it shuts out] }.
+ * `mustAllow` are the hosts that have to stay in: the page this Manager runs on and the module itself.
+ */
+export function checkOrigin(text, { mustAllow = [] } = {}) {
+  const value = String(text ?? '').trim();
+  const bad = originEntries(value).filter((e) => !ORIGIN_ENTRY.test(e.toLowerCase()));
+  const missing = value ? mustAllow.filter((h) => h && !originAllows(value, h)) : [];
+  return { length: value.length, over: value.length > ORIGIN_MAX, bad, missing, empty: !value, ok: Boolean(value) && value.length <= ORIGIN_MAX && !bad.length && !missing.length };
+}
+
+/** The list a new module starts with: the defaults, then whatever of `mustAllow` they do not already let in. */
+export function defaultOrigin(mustAllow = []) {
+  const extra = [];
+  for (const h of mustAllow) if (h && !originAllows([...extra, ...DEFAULT_ORIGINS].join(' '), h)) extra.push(h.toLowerCase());
+  return [...extra, ...DEFAULT_ORIGINS].join(' ');
+}
+
+/**
+ * What is wrong with the module's own address on the USB network, or '' when nothing:
+ * a private IPv4, optionally with a prefix length (/24 when none), not the network or
+ * broadcast address of its subnet.
+ */
+export function ipProblem(value) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(String(value ?? '').trim());
+  if (!m) return 'Four numbers with dots, as 192.168.8.1; a prefix may follow, as /24.';
+  const parts = m.slice(1, 5), o = parts.map(Number), len = m[5] == null ? 24 : Number(m[5]);
+  if (o.some((x) => x > 255) || parts.some((x) => x.length > 1 && x[0] === '0')) return 'Each number is 0 to 255.';
+  if (len < 8 || len > 30) return 'The prefix is /8 to /30.';
+  const priv = o[0] === 10 || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 192 && o[1] === 168);
+  if (!priv) return 'A private address: 10.x.x.x, 172.16-31.x.x or 192.168.x.x.';
+  const n = ((o[0] << 24) | (o[1] << 16) | (o[2] << 8) | o[3]) >>> 0, size = 2 ** (32 - len), host = n % size;
+  if (host === 0) return 'That is the network address itself; end it in .1, for example.';
+  if (host === size - 1) return 'That is the broadcast address; end it in .1, for example.';
+  return '';
+}
+
+/** A domain of the owner's own, outside ence.do. */
+/** Good enough for a form: one @, something on each side, a dot in the domain, no spaces. */
+export const isEmail = (value) => /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(String(value ?? '').trim());
+
+export const isOwnDomain = (value) => {
+  const v = String(value ?? '').trim().toLowerCase();
+  return v.length <= 55 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(v) && !/(^|\.)ence\.do$/.test(v);
+};
+
+/** A certificate as the module takes it (system/config tls.crt): base64 DER. From PEM (the first block), base64 DER, or bytes. */
+export function certificateDer(input) {
+  let b64;
+  if (input instanceof Uint8Array) {
+    let text = '';
+    for (const b of input) text += String.fromCharCode(b);   // byte for byte: TextDecoder's latin1 is windows-1252
+    if (text.includes('-----BEGIN')) return certificateDer(text);
+    b64 = btoa(text);
+  } else {
+    const text = String(input ?? '');
+    const pem = /-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/.exec(text);
+    if (text.includes('-----BEGIN') && !pem) throw new HemError('That is not a certificate (BEGIN CERTIFICATE)', { code: 'bad_certificate' });
+    b64 = (pem ? pem[1] : text).replace(/\s+/g, '');
+  }
+  let first;
+  try { first = atob(b64).charCodeAt(0); } catch { first = -1; }
+  if (!b64 || first !== 0x30) throw new HemError('That is not a certificate: PEM or DER expected', { code: 'bad_certificate' });
+  return b64;
+}
+
+/** Base64 DER (or PEM already) as PEM, 64 characters a line. */
+export function toPem(b64, label = 'CERTIFICATE REQUEST') {
+  const text = String(b64 ?? '').trim();
+  if (text.startsWith('-----BEGIN')) return text.endsWith('\n') ? text : `${text}\n`;
+  const body = text.replace(/\s+/g, '').match(/.{1,64}/g)?.join('\n') ?? '';
+  return `-----BEGIN ${label}-----\n${body}\n-----END ${label}-----\n`;
+}
 
 export const isPrefix = (value) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(String(value ?? ''));
 
@@ -1280,6 +1502,7 @@ export function describeError(e) {
     case 'http_401':
     case 'http_403': return 'The password is not correct.';
     case 'denied': return 'The phone declined the request.';
+    case 'no_phone': return 'No phone is paired with this module. Sign in with the password; a phone can be paired under Paired phones.';
     case 'timeout': return 'The phone did not answer in time.';
     case 'aborted': return 'Cancelled.';
     case 'network': return 'The module did not answer.';

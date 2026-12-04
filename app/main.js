@@ -7,7 +7,7 @@ import { Session } from './session.js';
 import { currentRoute, onRouteChange } from './router.js';
 import { renderShell, askingModal, anywayModal } from './shell.js';
 
-import { renderSignIn } from './pages/signin.js';
+import { renderSignIn, rebooting } from './pages/signin.js';
 import { renderPersonalise } from './pages/personalise.js';
 import { renderOverview } from './pages/overview.js';
 import { renderDrive } from './pages/drive.js';
@@ -65,6 +65,13 @@ function watchAsking(on) {
   else if (!on && askingTimer) { clearInterval(askingTimer); askingTimer = null; }
 }
 
+/** While an update verifies, installs or reboots, its seconds count up. */
+let updateTimer = null;
+function watchUpdate(on) {
+  if (on && !updateTimer) updateTimer = setInterval(paint, 1000);
+  else if (!on && updateTimer) { clearInterval(updateTimer); updateTimer = null; }
+}
+
 /**
  * What each page remembers — an opened key, files already verified, a notice —
  * belongs to one session. When it ends, by signing out or otherwise, the next
@@ -93,6 +100,7 @@ function paint() {
   hardware.watch(route.id === 'hardware' && phase === 'signed-in');
   phones.watch(route.id === 'phones' && Boolean(phones.pairing?.qrText));
   watchAsking(asking?.kind === 'phone' && phase === 'signed-in');   // the phone's seconds tick down; a password does not
+  watchUpdate((['verify', 'install', 'done'].includes(session.state.update?.step) && phase !== 'probing') || (phase === 'probing' && rebooting(session.state)));
 
   if (phase === 'unpersonalised') return renderPersonalise(root, session, personalise);
   if (phase !== 'signed-in') return renderSignIn(root, session, signIn);
@@ -114,7 +122,8 @@ function probeAgain() {
       await session.prepare();
       session.checkRelease();   // DEV-534: once a page load, not waited for; it never throws
     } catch (e) {
-      if (e?.code !== 'aborted') console.error('[manager] could not reach the module', e);
+      // the splash stays until the status is read: a failed read is tried again, not left there
+      if (e?.code !== 'aborted') { console.error('[manager] could not reach the module', e); setTimeout(() => { if (!session.state.status) probeAgain(); }, 2000); }
     }
   })();
 }

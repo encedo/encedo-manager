@@ -149,12 +149,13 @@ function assemble(pages, title) {
   const add = (body) => { objects.push(body); return objects.length; };
   const fontRegular = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   const fontBold = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  const fontMono = add('<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>');
   const pagesId = objects.length + 1 + pages.length * 2;      // known after the pages are added
   const pageIds = [];
   for (const ops of pages) {
     const stream = ops.join('\n');
     const content = add(`<< /Length ${latin1(stream).length} >>\nstream\n${stream}\nendstream`);
-    pageIds.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${A4.width} ${A4.height}] /Resources << /Font << /F1 ${fontRegular} 0 R /F2 ${fontBold} 0 R >> >> /Contents ${content} 0 R >>`));
+    pageIds.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${A4.width} ${A4.height}] /Resources << /Font << /F1 ${fontRegular} 0 R /F2 ${fontBold} 0 R /F3 ${fontMono} 0 R >> >> /Contents ${content} 0 R >>`));
   }
   const pagesObj = add(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`);
   if (pagesObj !== pagesId) throw new Error('page tree numbering');
@@ -175,46 +176,144 @@ function assemble(pages, title) {
 }
 
 /**
- * The Proof of Personalisation, as Manager v1 printed it: what was set, the
- * ids the module answers with, and the 24 words that open it when everything
- * else is lost. Made here and nowhere else; it goes to paper, not to a disk.
+ * The Proof of Personalisation on one A4 page, as the approved mockup lays it
+ * out (2026-12): the words in a 4 x 6 grid first, then the module, the owner,
+ * the options and the ids to check it by. Made here and nowhere else; it goes
+ * to paper, not to a disk.
  */
 export function proofOfPersonalisation(p) {
-  const settings = [
-    `Trust Encedo as a time source: ${p.trusted_ts ? 'yes' : 'no'}`,
-    `Allow remote management: ${p.trusted_backend ? 'yes' : 'no'}`,
-    `Answer key searches without a token: ${p.allow_keysearch ? 'yes' : 'no'}`,
-  ].join(' / ');
-  const blocks = [
-    { kind: 'heading', text: 'Proof of Personalisation' },
-    { kind: 'paragraph', text: 'This Encedo module has been personalised and you are its only owner. Here is what was set during that process. Print this document and keep it safe; do not save it on a disk or in the cloud. The master passphrase is the last way back into the module when the password is lost and no phone is paired with it.' },
-    { kind: 'subheading', text: 'Setup details' },
-    { kind: 'line', label: 'Hostname', value: p.hostname },
-    { kind: 'line', label: 'Issued at', value: p.issued },
-    { kind: 'line', label: 'Instance ID', value: p.instanceid ?? '' },
-    { kind: 'line', label: 'Serial number', value: p.devid ?? '' },
-    { kind: 'line', label: 'Instance key', value: p.eid ?? '' },
-    { kind: 'line', label: 'Instance log key', value: p.eid_sign ?? '' },
-    { kind: 'line', label: 'User identity', value: p.user },
-    { kind: 'line', label: 'Settings', value: settings },
-    { kind: 'line', label: 'Hardware', value: p.hardware ?? '' },
-    { kind: 'line', label: 'Firmware', value: p.firmware ?? '' },
-    { kind: 'subheading', text: 'Master passphrase' },
-    { kind: 'paragraph', text: 'Twenty-four words, in this order. Together they are the key the module trusts above the password.' },
-    ...rowsOfWords(p.words),
-    { kind: 'rule' },
-    { kind: 'paragraph', text: 'This document was generated in the browser only. Keep it safe: Encedo cannot help you back into the module without it.' },
-    { kind: 'paragraph', text: '- END OF FILE -' },
-  ];
-  return buildPdf(blocks, { title: `Proof of Personalisation - ${p.hostname}` });
-}
+  const W = A4.width, H = A4.height, M = 48, usable = W - 2 * M;
+  const ops = [];
+  const GREEN = '0.059 0.373 0.294', GREY = '0.333 0.333 0.333', LIGHT = '0.467 0.467 0.467', INK = '0.067 0.067 0.067';
+  const put = (str, x, y, { size = 10, font = 'F1', color = INK, spacing = 0 } = {}) =>
+    ops.push(`BT ${color} rg /${font} ${size} Tf ${spacing} Tc ${x.toFixed(2)} ${y.toFixed(2)} Td (${escapePdf(str)}) Tj ET`);
+  const hline = (x1, x2, y, { width = 0.5, color = '0.8 0.8 0.8' } = {}) =>
+    ops.push(`q ${color} RG ${width} w ${x1.toFixed(2)} ${y.toFixed(2)} m ${x2.toFixed(2)} ${y.toFixed(2)} l S Q`);
+  // One face for the page (Helvetica 10); only the 24 words are set apart.
+  // Words wrap at spaces; a word wider than the column (a key, an id) breaks by
+  // character, so nothing is lost at the margin.
+  const lines = (str, size, width) => {
+    const out = []; let line = '';
+    for (let word of String(str ?? '').split(/\s+/).filter(Boolean)) {
+      const cand = line ? `${line} ${word}` : word;
+      if (textWidth(cand, size, false) <= width) { line = cand; continue; }
+      if (line) { out.push(line); line = ''; }
+      while (textWidth(word, size, false) > width) {
+        let n = 1;
+        while (n < word.length && textWidth(word.slice(0, n + 1), size, false) <= width) n++;
+        out.push(word.slice(0, n)); word = word.slice(n);
+      }
+      line = word;
+    }
+    if (line) out.push(line);
+    return out.length ? out : [''];
+  };
+  const para = (str, x, y, width, { size = 10, lead = 14.5, color = INK } = {}) => {
+    for (const l of lines(str, size, width)) { put(l, x, y, { size, color }); y -= lead; }
+    return y;
+  };
+  const heading = (str, x, y) => { put(str.toUpperCase(), x, y, { size: 8.5, font: 'F2', color: GREEN, spacing: 1 }); return y - 17; };   // room between a section title and its first row
+  /** Rows of label and value, a hairline under each; returns where it ended. */
+  const table = (rows, x, y, width, labelShare = 0.44) => {
+    const lw = width * labelShare, vw = width - lw - 4;
+    for (const [label, value] of rows) {
+      const vl = lines(value, 10, vw);
+      // one size; the label black, the value 90 % black (owner, 2026-12-04)
+      put(label, x, y, { color: '0 0 0' });
+      vl.forEach((l, i) => put(l, x + lw, y - i * 12.5, { color: '0.1 0.1 0.1' }));
+      y -= vl.length * 12.5 + 3;
+      hline(x, x + width, y + 9);
+      y -= 2;
+    }
+    return y;
+  };
+  const on = (b) => (b ? 'on' : 'off');
 
-/** The words numbered, six to a line, so a reader can point at the ninth. */
-function rowsOfWords(words) {
-  const list = String(words ?? '').trim().split(/\s+/);
-  const rows = [];
-  for (let i = 0; i < list.length; i += 6) {
-    rows.push({ kind: 'mono', text: list.slice(i, i + 6).map((w, j) => `${String(i + j + 1).padStart(2, ' ')}. ${w}`).join('   ') });
+  // the head: the title, what and when, the mark, a green rule
+  let y = H - M - 16;
+  put('Proof of Personalisation', M, y, { size: 20, font: 'F2' });
+  put(`Encedo HEM · ${p.hostname} · ${p.issued}`, M, y - 16, { color: GREY });
+  {
+    const s = 34, x = W - M - s, top = H - M;
+    ops.push(`q ${GREEN} rg ${roundedRect(x, top - s, s, s, 7)} f Q`);
+    ops.push(`q 0.686 0.824 0.773 RG 2 w ${roundedRect(x + 8.5, top - s + 8.5, s - 17, s - 17, 4)} S Q`);
+    ops.push(`q 0.949 0.973 0.961 rg ${circle(x + s / 2, top - s / 2, 3)} f Q`);
   }
-  return rows;
+  y -= 28;
+  hline(M, W - M, y, { width: 1.5, color: GREEN });
+  y -= 20;
+
+  y = para(`This module was personalised on ${String(p.issued).slice(0, 10)} and has one owner. Keep this page on paper, not on a disk or in the cloud: the master passphrase below opens the module when the password is lost and no phone is paired.`, M, y, usable);
+  y -= 8;
+
+  // the 24 words, numbered, four to a row
+  y = heading('Master passphrase', M, y);
+  const words = String(p.words ?? '').trim().split(/\s+/).filter(Boolean);
+  const cols = 4, rowsN = Math.ceil(words.length / cols), cw = usable / cols, ch = 22;
+  const gridTop = y + 4, gridH = rowsN * ch;
+  ops.push(`q ${INK} RG 1 w ${roundedRect(M, gridTop - gridH, usable, gridH, 3)} S Q`);
+  for (let c = 1; c < cols; c++) ops.push(`q 0.733 0.733 0.733 RG 0.5 w ${(M + c * cw).toFixed(2)} ${gridTop.toFixed(2)} m ${(M + c * cw).toFixed(2)} ${(gridTop - gridH).toFixed(2)} l S Q`);
+  for (let r = 1; r < rowsN; r++) hline(M, W - M, gridTop - r * ch, { color: '0.733 0.733 0.733' });
+  words.forEach((w, i) => {
+    const x = M + (i % cols) * cw + 8, by = gridTop - Math.floor(i / cols) * ch - 14.5;
+    put(String(i + 1), x, by, { color: LIGHT });
+    put(w, x + 20, by, { size: 11, font: 'F3' });   // the words alone in Courier: each letter plain to read back
+  });
+  y = gridTop - gridH - 12;
+
+  // the warning, in a box of its own
+  {
+    const text = 'Anyone holding these 24 words holds the module. Encedo does not have them and cannot recover them.';
+    const wl = lines(text, 10, usable - 20), bh = wl.length * 13 + 12;
+    ops.push(`q 0.984 0.945 0.929 rg 0.580 0.259 0.165 RG 1 w ${roundedRect(M, y - bh, usable, bh, 3)} B Q`);
+    wl.forEach((l, i) => put(l, M + 10, y - 16 - i * 13, { color: '0.357 0.153 0.086' }));
+    y -= bh + 18;
+  }
+
+  // two columns: the module and its owner; what can change and what cannot
+  const gap = 24, colW = (usable - gap) / 2, rx = M + colW + gap;
+  let ly = heading('Module', M, y);
+  ly = table([
+    ['Name', p.hostname],
+    ['Serial number', p.serial ?? p.devid ?? '', true],
+    ['Hardware', p.hardware ?? ''],
+    ['Firmware', p.firmware ?? ''],
+    ['Certificate', p.certificate ?? ''],
+    ...(p.usb ? [['USB address', p.usb]] : []),
+    ...(p.technical ? [['Technical name', p.technical, true]] : []),
+  ], M, ly, colW);
+  ly = heading('Owner', M, ly - 8);
+  ly = table([['Name', p.user ?? ''], ['E-mail', p.email || '-']], M, ly, colW);
+  if (p.disks) {
+    ly = heading('Drives (set once)', M, ly - 8);
+    ly = table([['Regular disk', p.disks.regular], ['Secure drive', p.disks.secure]], M, ly, colW);
+  }
+  const options = p.options ?? [['Time from Encedo', p.trusted_ts], ['Remote management', p.trusted_backend], ['Key search, no token', p.allow_keysearch]];
+  let ry = heading('Changeable options', rx, y);
+  ry = table([...options.map(([k, v]) => [k, on(v)]), ...(p.origin != null ? [['Web origins', p.origin || '-', true]] : [])], rx, ry, colW, 0.56);
+  if (p.policy?.length) {
+    ry = heading('Permanent policy', rx, ry - 8);
+    ry = table(p.policy.map(([k, v]) => [k, on(v)]), rx, ry, colW, 0.56);
+  }
+  y = Math.min(ly, ry) - 10;
+
+  // what the module answers with, to check it is this one
+  y = heading('For verification', M, y);
+  y = table([['Instance ID', p.instanceid ?? '', true], ['Instance key (eid)', p.eid ?? '', true], ['Instance log key', p.eid_sign ?? '', true]], M, y, usable, 0.24);
+  y -= 22;
+
+  // to be filled in by hand
+  for (const [i, label] of ['Kept at:', 'Checked by / date:'].entries()) {
+    const x = M + i * (colW + gap);
+    put(label, x, y + 3, { color: LIGHT });
+    hline(x, x + colW, y, { color: '0.533 0.533 0.533' });
+  }
+
+  // the foot, at the bottom of the page
+  const fy = M - 8;
+  hline(M, W - M, fy + 12);
+  put(`Made in the browser by Encedo HEM Manager${p.version ? ' ' + p.version : ''}. Nothing on this page was sent anywhere.`, M, fy, { color: LIGHT, size: 9 });
+  put('1 / 1', W - M - textWidth('1 / 1', 9, false), fy, { color: LIGHT, size: 9 });
+
+  return assemble([ops], `Proof of Personalisation - ${p.hostname}`);
 }

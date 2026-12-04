@@ -51,6 +51,15 @@ let js = await fs.readFile(bundle, 'utf8');
 // takes; the module's server has no such files, so a static import would break
 // the page — a dynamic one is only a promise nobody awaits. Say so if it changes.
 if (/^import .*node:/m.test(js)) { console.error('the bundle imports a node: module statically'); process.exit(1); }
+// The commit the Manager is built from goes into the masthead (app/version.js COMMIT):
+// the short hash, with `+` when the tree has changes git does not have yet.
+const git = (...args) => spawnSync('git', ['-C', here, ...args], { encoding: 'utf8' });
+const head = git('rev-parse', '--short=7', 'HEAD');
+if (head.status === 0) {
+  const commit = head.stdout.trim() + (git('diff', '--quiet', 'HEAD').status === 0 ? '' : '+');
+  if (!js.includes("'@@COMMIT@@'")) { console.error('app/version.js: the COMMIT marker is not in the bundle'); process.exit(1); }
+  js = js.replace("'@@COMMIT@@'", `'${commit}'`);
+}
 await fs.writeFile(bundle, js);
 
 // 2. the rest, with the paths flattened

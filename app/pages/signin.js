@@ -1,17 +1,38 @@
 // Sign-in: waiting for the module, the password form, the phone request.
 
-import { h, mark, render, plainHttpBanner } from '../ui.js';
-import { VERSION, PRODUCT } from '../version.js';
+import { h, mark, render, plainHttpBanner, moduleLabel } from '../ui.js';
+import { versionLabel, PRODUCT } from '../version.js';
 import { describeError } from '../session.js';
+import { veil } from '../shell.js';
 
 export function renderSignIn(root, session, view) {
   const { state } = session;
   root.className = 'app centered';
+  // Until the module has answered and its status is read, which screen it needs is not
+  // known: a splash, not a sign-in form that turns into the personalisation a moment later.
+  if ((state.phase === 'probing' && (state.attempts === 0 || rebooting(state))) || (state.phase === 'reachable' && !state.status)) {
+    return render(root, splash(session));
+  }
   const card = state.phase === 'probing' ? waiting(session, view) : form(session, view);
   render(root, h('div.signin', {},
-    h('div.brand', {}, mark(40), h('div.masthead', {}, h('span', {}, h('b', {}, PRODUCT), `  ${VERSION}`))),
+    h('div.brand', {}, mark(40), h('div.masthead', {}, h('span', {}, h('b', {}, PRODUCT), `  ${versionLabel()}`))),
     plainHttpBanner(state),   // DEV-532
     card));
+}
+
+/** After a firmware install the module is away up to 45 s; only past a minute is that a fault. */
+export const REBOOT_GRACE_MS = 60_000;
+export const rebooting = (state) => Boolean(state.rebootingSince) && Date.now() - state.rebootingSince < REBOOT_GRACE_MS;
+
+function splash(session) {
+  const { state } = session;
+  const host = session.urls.hem.replace(/^https?:\/\//, '');
+  return h('div.splash', { role: 'status', 'aria-live': 'polite' },
+    mark(56),
+    h('div.masthead', {}, h('span', {}, h('b', {}, PRODUCT), `  ${versionLabel()}`)),
+    h('p.mono.muted', {}, rebooting(state)
+      ? `${host} is restarting into the new firmware · ${Math.floor((Date.now() - state.rebootingSince) / 1000)} s`
+      : `Connecting to ${host}…`));
 }
 
 function head(left, right) {
@@ -26,31 +47,29 @@ function waiting(session, view) {
       h('div.stack-s', {},
         h('p.eyebrow', {}, 'Waiting'),
         h('h1', {}, 'Looking for the module.'),
-        h('p.soft', {}, 'The Manager asks the module for its version every two seconds. Plug the PPA in, or check that this browser is on its network.')),
+        h('p.soft', {}, 'The Manager asks the module for its version every two seconds. Plug the PPA in, or check that this browser is on its network.'),
+        // a browser reports a refused origin (412 without CORS headers) as no answer at all
+        location.origin !== new URL(session.urls.hem).origin
+          ? h('p.soft', {}, `A module that is up but does not list ${location.host} among its allowed web origins looks the same from here. Open it from a page it allows and add this one in Settings.`)
+          : null),
       h('div.row', {}, h('button.button.plain', { type: 'button', onclick: () => view.changeAddress() }, 'Change address')),
       h('p.note', {}, `${session.urls.hem} · attempt ${state.attempts}${state.lastError ? ' · ' + describeError(state.lastError) : ''}`)));
 }
 
-/**
- * The phone is offered whenever the backend is reachable, and first when the
- * broker says one is paired. The broker's word is a hint, not a gate: a phone
- * paired a moment ago, or one the broker could not be asked about, still gets
- * to answer — and a request with no phone behind it simply times out.
- */
-function phoneButtons(session, view) {
+// The password on the left, always; the phone on the right only when a paired
+// phone was found (on the module, or by the broker) and the broker is there to ask it.
+function buttons(session, view) {
   const { state } = session;
   const local = view.local;
-  const unlock = h('button.button', { type: 'submit', disabled: local.busy || null }, local.busy ? 'Unlocking…' : 'Unlock');
-  if (!state.online) return h('div.row', {}, unlock);
-  const phone = h(`button.button${state.paired ? '' : '.plain'}`, { type: 'button', disabled: local.busy || null, onclick: () => view.signInWithPhone() }, state.paired ? 'Ask my phone' : 'Ask my phone instead');
-  return state.paired
-    ? h('div.row', {}, phone, h('button.button.plain', { type: 'submit', disabled: local.busy || null }, local.busy ? 'Unlocking…' : 'Unlock with the password'))
-    : h('div.row', {}, unlock, phone);
+  return h('div.row', {},
+    h('button.button', { type: 'submit', disabled: local.busy || null }, local.busy ? 'Unlocking…' : 'Use the password'),
+    state.online && state.paired === true
+      ? h('button.button.plain', { type: 'button', disabled: local.busy || null, onclick: () => view.signInWithPhone() }, 'Ask the phone')
+      : null);
 }
 
 function form(session, view) {
   const { state } = session;
-  const v = state.version ?? {};
   const local = view.local;   // { busy, error, phone: { pending, cancel, secondsLeft } }
   const pw = h('input', { id: 'password', type: 'password', autocomplete: 'current-password', required: true, disabled: local.busy || null });
 
@@ -63,15 +82,10 @@ function form(session, view) {
     ? h('div.row', {},
         h('button.button.plain', { type: 'button', onclick: () => view.cancelPhone() }, 'Use password instead'),
         h('span.mono.muted', { style: 'font-size: 12px;' }, 'Confirm on your phone'))
-    : phoneButtons(session, view);
+    : buttons(session, view);
 
-  const lines = [];
-  if (state.online === false) lines.push('Encedo backend unreachable · phone sign-in, pairing and downloads are off until it answers');
-  else if (state.online) lines.push(`${state.paired ? 'a phone is paired' : state.paired === false ? 'no phone paired, the broker says' : 'the broker did not say whether a phone is paired'} · broker reachable · clock in sync`);
-  lines.push('Forgotten the password? The master passphrase from your Proof of Personalization also unlocks the module.');
-
-  return h('form.card.lifted', { onsubmit: submit },
-    head(session.urls.hem.replace(/^https?:\/\//, ''), [`firmware ${v.fwv ?? '?'}`, v.conf ?? v.hwv ?? ''].filter(Boolean).join(' · ')),
+  return [h('form.card.lifted', { onsubmit: submit },
+    head(session.urls.hem.replace(/^https?:\/\//, ''), moduleLabel(state)),
     h('div.card-body', {},
       h('div.stack-s', {},
         h('p.eyebrow', {}, state.online === false ? 'Air-gapped' : 'The module answered'),
@@ -83,12 +97,40 @@ function form(session, view) {
         h('div.field', {},
           h('input', { type: 'text', name: 'username', autocomplete: 'username', value: 'user', hidden: true, 'aria-hidden': 'true', tabindex: '-1' }),
           h('label', { for: 'password' }, 'Password'), pw),
-        h('label.tick', { for: 'remember' }, keep,
-          h('span', {}, 'Remember the password for this session'),
-          h('span.hint', {}, local.remember
-            ? 'Everything you do is authorised without asking again.'
-            : 'Each operation asks for it again, and says what it is for.'))),
-      local.error ? h('p.error', { role: 'alert' }, local.error) : null,
-      phoneRow,
-      h('div.card-foot', {}, lines.map((l) => h('span.note', {}, l)))));
+        h('div.tick-row', {},
+          h('label.tick', { for: 'remember' }, keep, h('span', {}, 'Remember the password for this session')),
+          h('button.linkish', { type: 'button', onclick: () => view.lostPassword() }, 'Lost password?'))),
+      phoneRow)),
+    // modals sit outside the form: the lost-password one is a form of its own
+    local.error ? errorModal(local.error, () => view.dismissError()) : null,
+    local.lost ? lostModal(view) : null];
+}
+
+/** A failed sign-in stops everything until it is read. */
+function errorModal(message, close) {
+  return veil('signin-error-title',
+    h('div.card-head', {}, h('span', {}, 'Sign-in'), h('span.v', {}, 'failed')),
+    h('div.card-body', {},
+      h('div.stack-s', {},
+        h('h1', { id: 'signin-error-title' }, 'Not signed in.'),
+        h('p.soft', { role: 'alert', style: 'font-size: 15.5px;' }, message)),
+      h('div.row', {}, h('button.button', { type: 'button', autofocus: true, onclick: close }, 'OK'))));
+}
+
+/** The 24 words from the proof of personalisation, when the password is lost. */
+function lostModal(view) {
+  const { busy, error } = view.local.lost;
+  const words = h('textarea', { id: 'master-words', rows: 4, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', required: true, disabled: busy || null });
+  return veil('lost-title',
+    h('form', { onsubmit: (e) => { e.preventDefault(); view.signInWithMaster(words.value); } },
+      h('div.card-head', {}, h('span', {}, 'Lost password'), h('span.v', {}, '24 words')),
+      h('div.card-body', {},
+        h('div.stack-s', {},
+          h('h1', { id: 'lost-title' }, 'Sign in with the 24 words.'),
+          h('p.soft', { style: 'font-size: 15.5px;' }, 'Type the words from the proof of personalisation, in order. Then set a new password.')),
+        h('div.field', {}, h('label', { for: 'master-words' }, 'The 24 words'), words),
+        error ? h('p.error', { role: 'alert' }, error) : null,
+        h('div.row', {},
+          h('button.button', { type: 'submit', disabled: busy || null }, busy ? 'Signing in…' : 'Sign in'),
+          h('button.button.plain', { type: 'button', disabled: busy || null, onclick: () => view.closeLost() }, 'Cancel')))));
 }

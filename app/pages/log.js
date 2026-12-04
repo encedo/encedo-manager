@@ -24,16 +24,26 @@ export function renderLog(session, view) {
       h('p.soft.measure', {}, 'The log index could not be read. Nothing has changed on the module.'),
       h('div.row', {}, h('button.button', { type: 'button', onclick: () => view.retry() }, 'Try again')))) : null,
     logs ? keyCard(logs) : null,
+    logs?.epa ? epaCard(logs) : null,
     logs?.ids.length ? h('div.row', {},
       h('button.button.plain', { type: 'button', disabled: Boolean(view.busy) || null, onclick: () => view.checkAll() },
         view.busy === 'all' ? `Checking ${view.checked} of ${logs.ids.length}…` : 'Check every file'),
       h('span.soft', { style: 'font-size: 14px;' }, 'Each file is downloaded and its chain replayed here. Nothing is sent anywhere.')) : null,
-    listBox,
+    logs?.epa ? null : listBox,
   ];
+}
+
+/** An EPA writes its log to the MQTT broker, not to files. */
+function epaCard(logs) {
+  const topic = `encedo/hem/${String(logs.key).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}/log`;
+  return h('div.card', {}, h('div.card-body', {},
+    h('p.soft.measure', {}, 'An EPA keeps no log files. Each entry goes, signed, to the MQTT broker one address above the module (port 1883), as it is written. Read the log there; the key above is what it is checked against.'),
+    h('div.field', {}, h('label', {}, 'Topic'), h('span.mono', { style: 'font-size: 13px; word-break: break-all;' }, topic, ' ', copyControl(topic)))));
 }
 
 function title(logs, view) {
   if (!logs) return 'Reading the log index.';
+  if (logs.epa) return 'The log goes to the broker.';
   if (!logs.ids.length) return 'The module has no log files.';
   const read = Object.values(view.files);
   const failed = read.filter((f) => f.result && !f.result.ok).length;
@@ -54,9 +64,11 @@ function keyCard(logs) {
     statusGrid([
       ['Logger key', h('span.mono', { style: 'font-size: 13px; word-break: break-all;' }, logs.key || '—')],
       ['Proof of possession', logs.signed ? 'The module signed a fresh nonce with it' : 'The module did not sign the nonce', logs.signed ? '' : 'risk'],
-      ['Files', String(logs.ids.length)],
-    ]),
-    h('p.status-note', {}, logs.signed
+      logs.epa ? null : ['Files', String(logs.ids.length)],
+    ].filter(Boolean)),
+    h('p.status-note', {}, logs.signed && logs.epa
+      ? 'The module proved it holds this key. Every entry the broker receives is signed under it.'
+      : logs.signed
       ? 'Every file below is checked against this key: the key line’s signature, then an HMAC chain over each entry. The check runs here, in your browser.'
       : 'Until the module proves it holds this key, a verified file means only that the file agrees with itself.'));
 }

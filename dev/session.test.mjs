@@ -9,7 +9,7 @@ import {
   isUnpersonalised, storageMode, parseStorageMode, gbToSectors, sectorsToGb, isPrefix, isPlayground, pairLink, versionNumber, SIGNIN_SCOPE,
   describeKey, asciiText, parseKeyBytes, buildShareCode, shareCodeText, parseShareCode,
   toB64Text, asB64Field, asLabel, isAsciiLabel, bytesToB64, b64ByteLength, textByteLength,
-  DESCR_BYTES, LABEL_CHARS,
+  DESCR_BYTES, LABEL_CHARS, originAllows, checkOrigin, defaultOrigin, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, ipProblem, isOwnDomain, isEmail, certificateDer, toPem,
 } from '../app/session.js';
 import { filterKeys, sortKeys } from '../app/pages/keychain.js';
 import { pageOf } from '../app/table.js';
@@ -953,7 +953,32 @@ const FIELDS = {
   user: 'Ann', email: 'ann@example.com', password: 'first-light', prefix: 'my', custom: false, ip: '192.168.7.1',
   storage_disk0size: gbToSectors(4), storage_mode: storageMode({ show: true, rw: false, xts: false }),
   trusted_ts: true, trusted_backend: false, allow_keysearch: false,
+  origin: 'my.ence.do *.encedo.com *.onchato.com encedo.github.io',
 };
+
+test('the origin list is read as the firmware reads it, and kept from shutting this Manager out', () => {
+  assert.equal(originAllows('*.encedo.com', 'my.encedo.com'), true);
+  assert.equal(originAllows('*.encedo.com', 'encedo.com'), false, '*. needs exactly one more label');
+  assert.equal(originAllows('*.encedo.com', 'a.b.encedo.com'), false);
+  assert.equal(originAllows('*.encedo.com', 'my.encedo.com:8443'), false, 'a wildcard takes no port');
+  assert.equal(originAllows('localhost:8080', 'localhost:8080'), true);
+  assert.equal(originAllows('My.Ence.Do', 'my.ence.do'), true, 'case does not matter');
+  assert.equal(originAllows('*', 'anything:1'), true);
+
+  assert.equal(defaultOrigin(['my.ence.do', 'localhost:8080', 'encedo.github.io']), 'localhost:8080 *.ence.do *.encedo.com *.onchato.com encedo.github.io', 'a name under ence.do is in already');
+  assert.equal(defaultOrigin(['hsm.example.com']), 'hsm.example.com *.ence.do *.encedo.com *.onchato.com encedo.github.io');
+  assert.equal(defaultOrigin(['docs.encedo.com']), DEFAULT_ORIGINS.join(' '), 'what the defaults let in is not added again');
+  // the longest name the firmware keeps (55) still fits
+  assert.ok(originAllows(PLAYGROUND_ORIGINS.join(' '), 'manager.playground.ence.do') && !originAllows(DEFAULT_ORIGINS.join(' '), 'manager.playground.ence.do'), 'the playground list lets its Manager in; *.ence.do is one label');
+  assert.ok(PLAYGROUND_ORIGINS.join(' ').length <= ORIGIN_MAX);
+  assert.ok(defaultOrigin(['a'.repeat(47) + '.ence.do', '192.168.100.100']).length <= ORIGIN_MAX);
+
+  assert.deepEqual(checkOrigin('*.encedo.com foo_bar http://x.com *.a.b:80').bad, ['foo_bar', 'http://x.com', '*.a.b:80']);
+  assert.deepEqual(checkOrigin('*.encedo.com', { mustAllow: ['my.ence.do', 'a.encedo.com'] }).missing, ['my.ence.do']);
+  assert.equal(checkOrigin('x.com '.repeat(22)).over, true);
+  assert.equal(checkOrigin('').ok, false, 'an empty list is 412 for everyone');
+  assert.equal(checkOrigin('*').ok, true);
+});
 
 test('the storage mode byte and the sizes are the ones v1 composed', () => {
   assert.equal(storageMode({ show: true, rw: false, xts: false }), 0x51);
@@ -980,7 +1005,7 @@ test('a module out of the box is told by its status, and the words plus the pass
     await s.prepare();
     assert.equal(s.state.phase, 'unpersonalised');
     assert.equal(s.state.model, 'ppa');
-    assert.deepEqual(await s.domainPredefs(), ['my', 'dev', 'devel', 'moje']);
+    assert.deepEqual(await s.domainPredefs(), { names: ['my', 'dev', 'devel', 'moje'], ip: '192.168.7.1' }, 'the names and the address they point at, without the prefix length');
     await assert.rejects(s.signIn('anything'), (e) => e.code === 'http_401', 'nothing opens it yet');
 
     const steps = [];
@@ -993,6 +1018,7 @@ test('a module out of the box is told by its status, and the words plus the pass
     assert.ok(result.instanceid?.startsWith('INST-'));
     assert.equal(result.tls.crt, 'CRT');
     assert.equal(result.config.devid, 'PPA-0001', 'the proof gets the ids from the config');
+    assert.equal(result.config.origin, FIELDS.origin, 'the origin list goes to the module as it was chosen');
     assert.equal(s.state.setup.result.words, result.words, 'the words stay until the person has them');
 
     const { reboot } = await s.finishPersonalisation();
@@ -1084,7 +1110,7 @@ test('air-gapped, the module is personalised as my.ence.do with no certificate',
     await s.waitForDevice({ intervalMs: 10 });
     await s.prepare();
     assert.equal(s.state.phase, 'unpersonalised');
-    assert.deepEqual(await s.domainPredefs(), []);
+    assert.deepEqual(await s.domainPredefs(), { names: [], ip: '192.168.7.1' });
     const steps = [];
     s.addEventListener('change', () => { const st = s.state.setup?.step; if (st && steps.at(-1) !== st) steps.push(st); });
     const result = await s.personalise({ ...FIELDS, prefix: 'ann-desk', custom: true });
@@ -1430,4 +1456,31 @@ test('a reboot this page did not cause (a power cycle): the refused token is ren
   } finally {
     own.server.close();
   }
+});
+
+test('the address on the USB network: private, not the network or broadcast address', () => {
+  for (const ok of ['192.168.7.1', '192.168.8.1/24', '10.7.0.1/16', '172.20.0.1']) assert.equal(ipProblem(ok), '', ok);
+  for (const bad of ['8.8.8.8', '192.168.7.0', '10.7.0.255', '300.1.1.1', '10.0.0.1/31', '192.168.07.1', 'abc']) assert.notEqual(ipProblem(bad), '', bad);
+});
+
+test('a domain of the owner\'s own is outside ence.do and fits the hostname field', () => {
+  assert.equal(isOwnDomain('hsm.example.com'), true);
+  assert.equal(isOwnDomain('chris.ence.do'), false);
+  assert.equal(isOwnDomain('localhost'), false);
+  assert.equal(isOwnDomain('a'.repeat(50) + '.example.com'), false, 'the module keeps 55 characters');
+});
+
+test('a certificate goes to the module as base64 DER, from PEM, DER or bytes', () => {
+  const der = btoa(String.fromCharCode(0x30, 0x82, 0x01, 0x0a, 1, 2, 3));
+  assert.equal(certificateDer(der), der);
+  assert.equal(certificateDer(toPem(der, 'CERTIFICATE') + toPem(btoa('\x30other'), 'CERTIFICATE')), der, 'the first block of a chain');
+  assert.equal(certificateDer(Uint8Array.from(atob(der), (c) => c.charCodeAt(0))), der);
+  assert.throws(() => certificateDer('hello'), /not a certificate/);
+  assert.throws(() => certificateDer(toPem(der, 'PRIVATE KEY')), /not a certificate/);
+  assert.match(toPem(der), /^-----BEGIN CERTIFICATE REQUEST-----\n[A-Za-z0-9+/=]+\n-----END CERTIFICATE REQUEST-----\n$/);
+});
+
+test('isEmail: what a name of your own is registered to', () => {
+  for (const ok of ['ann@example.com', 'a.b+c@mail.example.co.uk']) assert.ok(isEmail(ok), ok);
+  for (const bad of ['', 'ann', 'ann@', '@example.com', 'ann@example', 'ann @example.com', 'a@b@c.com']) assert.ok(!isEmail(bad), bad);
 });

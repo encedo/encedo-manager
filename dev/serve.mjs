@@ -180,7 +180,7 @@ const usesFor = (type, mode = null) => (type === 'ED25519' && mode?.includes('EC
 export const PHONE_PIDS = { pixel: 'UElELW1vY2stMQ==', iphone: 'UElELW1vY2stMg==' };
 const phoneDescr = (pid) => [...Buffer.from('EXTAID', 'utf8'), ...Buffer.from(pid, 'base64')];
 
-export async function createMock({ password = 'demo', eid = 'mock-eid-0001', approveAfter = 3, personalised = true, playground = false } = {}) {
+export async function createMock({ password = 'demo', eid = 'mock-eid-0001', approveAfter = 3, personalised = true, playground = false, epa = false } = {}) {
   // DEV-535: the device key (spk) is made at power-up: a reboot makes a new one.
   let devKeys = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']);
   let spk = b64(new Uint8Array(await crypto.subtle.exportKey('raw', devKeys.publicKey)));
@@ -233,7 +233,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       origin: '*',
       trusted_ts: true,
       trusted_backend: true,
-      allow_keysearch: false,
+      allow_keysearch: true,     // the default a personalisation sets now
       storage_mode: 0x51,
       storage_disk0size: 8388608,
       devid: 'PPA-0001',
@@ -301,6 +301,8 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
 
   /** Returns [status, body] or null when the path is not a mock path. */
   return async function mock(method, p, body, req, raw = null) {
+    // A reboot: for a few seconds after a firmware install nothing answers (the page must not take the old firmware's last replies for the return)
+    if (p.startsWith('/mock/') && state.down && Date.now() >= state.down[0] && Date.now() < state.down[1]) return ['DOWN'];
     // DEV-535: as the firmware - a token issued before the last reboot is refused.
     const tokenBoot = jwtPayload((req?.headers?.authorization ?? '').replace(/^Bearer /, ''))?.boot;
     if (p.startsWith('/mock/') && tokenBoot !== undefined && tokenBoot !== state.boot) return [401, { error: 'token of another boot' }];
@@ -308,7 +310,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
     // The field set a real PPA answers with — no `conf` on this firmware, and the
     // signing keys and signatures of what it is running. The values are made up.
     if (p === '/mock/api/system/version') return [200, {
-      hwv: 'PPA rev 2.2',
+      hwv: epa ? 'EPA rev 1.0' : 'PPA rev 2.2',
       fwv: playground ? `${state.fwv}-sim` : state.fwv,   // a playground module says so in its version
       fwk: 'x/aUqQQG0w2APlV4i6QdIMY1mYQbemkNwzfSaXTzobw=',
       fws: 'T8Ihe616IGmxiOHf2Ze8UNaplG3NjZ4RLeOmUv+1D0ENBleDxk37j0DHOq5q8c/z0tJ+rQBrnnMBP3YjNSN7pQ==',
@@ -390,6 +392,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
           state.fwv = NEW_FIRMWARE;
           state.storage = state.storage.map((entry) => entry.split(':')[0] + ':-');
           await newBoot();
+          state.down = [Date.now() + 4000, Date.now() + 12000];   // as a PPA: still up while it installs, then away
           return [200, { installing: true, reboot: true }];
         }
         state.uis = MANAGER_UIS;
@@ -510,7 +513,10 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       return [200, { offset, deleted: 0, invalid: 0, total: state.keys.length, listed: page.length, list: listed(page) }];
     }
     if (p === '/mock/api/keymgmt/search' && method === 'POST') {
-      if (scopeOf(req) !== 'keymgmt:search') return [403, { error: 'scope' }];
+      // as the firmware: without a token, only with allow_keysearch and a prefix of at least 6 bytes
+      const anonymous = !req.headers.authorization;
+      if (anonymous && !(state.config.allow_keysearch && String(body.descr ?? '').startsWith('^') && Buffer.from(String(body.descr).slice(1), 'base64').length >= 6)) return [401, { error: 'token' }];
+      if (!anonymous && scopeOf(req) !== 'keymgmt:search') return [403, { error: 'scope' }];
       // '^' prefix, '$' suffix, neither: anywhere; `total` counts every record, not the matches
       const pattern = String(body.descr ?? '');
       const want = Buffer.from(pattern.replace(/^\^/, '').replace(/\$$/, ''), 'base64');
@@ -643,7 +649,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       image.write(`ENCEDO ${kind.toUpperCase()} ${kind === 'firmware' ? NEW_FIRMWARE : NEW_MANAGER}`, 0, 'latin1');
       return [200, image, 'application/octet-stream'];
     }
-    if (p === '/mockbroker/domain/predefs') return [200, { prefix: NAMES }];
+    if (p === '/mockbroker/domain/predefs') return [200, { ip: '192.168.7.1/24', tld: 'ence.do', prefix: NAMES }];   // as api.encedo.com answers
     if (p.startsWith('/mockbroker/domain/register/')) {
       const tail = decodeURIComponent(p.split('/').pop());
       if (method === 'GET') {
@@ -655,7 +661,9 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
         state.pendingHostname = `${job.prefix}.ence.do`;
         return [200, { status: 'done', emp: 'EMP', key: 'KEY', crt: 'CRT', prefix: job.prefix }];
       }
-      // A name of the owner's own comes with a CSR and is confirmed by e-mail first.
+      state.lastRegister = { prefix: tail, ...body };   // what the page sent: ip for a PPA, cname for an EPA
+      // A name of the owner's own comes with a CSR and is confirmed by e-mail first;
+      // a taken one by a link to the e-mail it is registered with.
       if (body?.csr && !NAMES.includes(tail)) {
         const id = 'JOB-' + tail;
         state.domainJobs[id] = { prefix: tail, polls: 0 };
@@ -696,6 +704,7 @@ export async function createServer(opts = {}) {
     const body = raw.length && (req.headers['content-type'] ?? '').includes('json') ? JSON.parse(raw.toString()) : null;
     try {
       const hit = await mock(req.method, url.pathname, body, req, raw);
+      if (hit?.[0] === 'DOWN') return res.destroy();
       if (hit) {
         const [status, data, type] = hit;      // a log file comes back as text, not JSON
         res.writeHead(status, { ...cors, 'Content-Type': type ?? 'application/json' });
@@ -722,7 +731,8 @@ export async function createServer(opts = {}) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const port = Number(process.argv[2] ?? 8080);
-  const server = await createServer();
+  const flags = process.argv.slice(3);   // fresh (out of the box), epa, playground
+  const server = await createServer({ personalised: !flags.includes('fresh'), epa: flags.includes('epa'), playground: flags.includes('playground') });
   server.listen(port, '127.0.0.1', () => {
     console.log(`Encedo HEM Manager dev server`);
     console.log(`  real module:  http://localhost:${port}/`);

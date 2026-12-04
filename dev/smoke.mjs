@@ -82,7 +82,7 @@ await send('Page.navigate', { url });
 
 // 1. sign-in form appears once the mock answered
 if (!(await waitFor(`!!document.querySelector('#password')`))) await fail('sign-in form did not appear');
-if (!(await waitFor(`document.body.textContent.includes('a phone is paired')`))) await fail('prepare() did not finish (phone status missing)');
+if (!(await waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Ask the phone')`))) await fail('prepare() did not finish (no phone button)');
 await shot('smoke-signin.png');
 
 // 2. wrong password is refused
@@ -463,7 +463,7 @@ await evaluate(`location.hash = '#/'; [...document.querySelectorAll('a')].find(a
 if (!(await waitFor(`!!document.querySelector('#password')`))) await fail('sign out did not return to the form');
 
 // 10. signed in with the phone, a page that needs a token asks the phone and says so
-await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Ask my phone').click(); true`);
+await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Ask the phone').click(); true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Confirm on your phone.'`))) await fail('the phone sign-in did not start');
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`, 15000))) await fail('the mock phone did not approve the sign-in');
 if (!(await evaluate(`document.body.textContent.includes('signed in with the phone')`))) await fail('the masthead does not say how');

@@ -2,19 +2,19 @@
 // the modal that covers them both while the module is waiting on a phone.
 
 import { ROUTES, href } from './router.js';
-import { h, mark, icon, render, plainHttpBanner } from './ui.js';
-import { VERSION, PRODUCT } from './version.js';
+import { h, mark, icon, render, plainHttpBanner, moduleLabel } from './ui.js';
+import { versionLabel, PRODUCT } from './version.js';
 import { describeScope } from './session.js';
 
 export function renderShell(root, { session, config, route, content, modal = null }) {
   const { state } = session;
-  const v = state.version ?? {};
   const host = session.urls.hem.replace(/^https?:\/\//, '');
   // DEV-534: a newer Manager on the release site, said on every screen
   const offer = session.managerOffer();
   const managerNote = offer.state === 'offer' ? `Manager ${offer.latest.version} available`
     : offer.state === 'reload' ? `Manager ${offer.latest.version} installed: reload this page` : null;
   root.className = 'app';
+  const name = state.config?.hostname || state.status?.hostname || host;
   render(root,
     h('aside.sidebar', {},
       h('div.brand', {}, mark(36), h('div.name', {}, h('b', {}, 'Encedo HEM'), h('span', {}, 'Manager'))),
@@ -22,18 +22,18 @@ export function renderShell(root, { session, config, route, content, modal = nul
       h('nav.nav', { 'aria-label': 'Sections' }, ROUTES.filter((r) => !(state.playground && r.id === 'software')).map((r) =>
         h(`a${r.id === route.id ? '.active' : ''}`, { href: href(r), 'aria-current': r.id === route.id ? 'page' : null }, icon(r.id), h('span', {}, r.label)))),
       h('div.sidebar-foot', {},
-        h('span.host', {}, state.config?.hostname || state.status?.hostname || host),
-        h('span', {}, `${host} · ${config.where}`),   // DEV-534: a page hosted elsewhere is not 'served by the module'
+        h('span.host', {}, name),
+        // the address only when it is not the name; DEV-534: a page hosted elsewhere is not 'served by the module'
+        h('span', {}, name === host ? config.where : `${host} · ${config.where}`),
         h('span', {}, `${state.config?.user ?? 'signed in'} · `,
           h('a', { href: '#', onclick: (e) => { e.preventDefault(); session.signOut(); } }, 'Sign out')))),
     h('main.main', {},
       plainHttpBanner(state),   // DEV-532
       h('div.masthead', {},
-        h('span', {}, h('b', {}, PRODUCT), `  ${VERSION}`),
+        h('span', {}, h('b', {}, PRODUCT), `  ${versionLabel()}`),
         h('span', {}, [
-          `firmware ${v.fwv ?? '?'}`,
-          v.conf ?? v.hwv,
-          state.online ? 'backend reachable' : state.online === false ? 'air-gapped' : null,
+          moduleLabel(state),
+          state.online === false ? 'air-gapped' : null,   // only what is wrong is said
           state.mode === 'phone' ? 'signed in with the phone' : null,
         ].filter(Boolean).join(' · '),
         managerNote ? [' · ', h('a', { href: '#/software', id: 'manager-update' }, managerNote)] : null)),
@@ -112,5 +112,5 @@ export function anywayModal({ phone, error }, phones) {
         h('button.button.plain', { type: 'button', autofocus: true, onclick: () => phones.keepAfterAll() }, 'Leave it'))));
 }
 
-const veil = (labelledBy, ...children) => h('div.veil', {},
+export const veil = (labelledBy, ...children) => h('div.veil', {},
   h('div.card.lifted.asking', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': labelledBy }, ...children));

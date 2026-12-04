@@ -164,7 +164,11 @@ export function progressBody(update, view) {
         h('p', { style: st === 'later' ? 'color: var(--muted);' : '' },
           h('b', {}, lead + (st === 'now' ? '…' : '')),
           st === 'later' ? '' : rest,
-          id === 'upload' && st !== 'later' && update.total ? ` ${formatBytes(update.loaded)} of ${formatBytes(update.total)}.` : ''));
+          id === 'upload' && st !== 'later' && update.total ? ` ${formatBytes(update.loaded)} of ${formatBytes(update.total)}.` : '',
+          // the long waits count up, so it is plain the page has not stopped
+          (st === 'now' || (id === 'install' && update.step === 'done' && update.kind === 'firmware')) && ['verify', 'install', 'done'].includes(update.step) && update.since
+            ? h('span.mono.muted', { style: 'font-size: 12px; margin-left: 8px;' }, `${Math.max(0, Math.floor((Date.now() - update.since) / 1000))} s`)
+            : null));
     })),
     update.step === 'upload' && update.total
       ? h('div.stack-s', { style: 'gap: 6px;' },
@@ -194,8 +198,10 @@ function fileCard(session, view) {
       h('p.soft.measure', {}, 'Upload a firmware file you obtained elsewhere. The module verifies its signature either way, and refuses what Encedo did not sign. There is no way back to the version it runs now.'),
       input,
       picked
-        ? h('div.row', {},
-            h('button.button.exposed', { type: 'button', disabled: busy || null, onclick: () => view.installFile() }, `Install ${picked.name} (${formatBytes(picked.size)})`),
-            h('button.button.plain', { type: 'button', onclick: () => view.dropFile() }, 'Leave it'))
+        ? h('div.stack-s', {},
+            h('div.row', {},
+              h('button.button.exposed', { type: 'button', disabled: busy || null, onclick: () => view.installFile() }, 'Install firmware'),
+              h('button.button.plain', { type: 'button', onclick: () => view.dropFile() }, 'Leave it')),
+            h('p.note.mono', { style: 'overflow-wrap: anywhere;' }, `${picked.name} · ${formatBytes(picked.size)} · SHA-256 ${view.fileSha ?? '…'}`))
         : h('div.row', {}, h('button.button.plain', { type: 'button', disabled: busy || null, onclick: () => input.click() }, 'Choose a file'))));
 }

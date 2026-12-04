@@ -1,5 +1,8 @@
 // Small DOM helpers: element construction and the shared marks and icons.
 
+import { assessPassword, ENFORCE_MIN } from './passmeter.js';
+import { checkOrigin, ORIGIN_MAX } from './session.js';
+
 /** h('div.card', { onclick }, child, 'text', ...) — class shorthand in the tag. */
 export function h(tag, attrs = {}, ...children) {
   const [name, ...classes] = tag.split('.');
@@ -65,6 +68,17 @@ export function pill(kind, text) {
  * http (a service visit, ?service=1, or a mock on this machine). Rust, because
  * everything exchanged here is handed to the network as it is.
  */
+/**
+ * The module in a card head or the masthead: fwv and hwv as the module gives them,
+ * "Encedo nGINE FW v1.3.1 · PPA rev 2.2". A playground module's hwv carries an
+ * instance id (`EPA rev 1.0 @d7df…`) that means nothing there, so it is left off.
+ */
+export function moduleLabel(state) {
+  const v = state.version ?? {};
+  const hw = String(v.hwv ?? '').replace(state.playground ? /\s*@\S+$/ : /$^/, '');
+  return [v.fwv || null, hw || null].filter(Boolean).join(' · ');
+}
+
 export function plainHttpBanner(state) {
   if (!state.plainHttp) return null;
   return h('div.service-band', { role: 'status' },
@@ -84,10 +98,12 @@ let ids = 0;
  * someone will want to take somewhere else, rather than something they typed.
  */
 export function field(label, control, hint = null, { copy = false, counter = null } = {}) {
-  if (!control.id) control.id = `f${++ids}`;
+  // A control wrapped in something of its own (a password with its eye) is labelled by the input inside.
+  const target = control.matches?.('input, select, textarea') ? control : control.querySelector?.('input, select, textarea') ?? control;
+  if (!target.id) target.id = `f${++ids}`;
   const head = copy
-    ? h('div.field-head', {}, h('label', { for: control.id }, label), copyControl(() => control.value))
-    : h('label', { for: control.id }, label);
+    ? h('div.field-head', {}, h('label', { for: target.id }, label), copyControl(() => target.value))
+    : h('label', { for: target.id }, label);
 
   // A counter says how much of the field is spent, in the unit the device uses,
   // and turns rust the moment what is typed no longer fits.
@@ -95,11 +111,11 @@ export function field(label, control, hint = null, { copy = false, counter = nul
   if (counter) {
     count = h('span.count');
     const refresh = () => {
-      const { text, over } = counter(control.value);
+      const { text, over } = counter(target.value);
       count.textContent = text;
       count.classList.toggle('over', Boolean(over));
     };
-    control.addEventListener('input', refresh);
+    target.addEventListener('input', refresh);
     refresh();
   }
   const foot = hint || count ? h('div.field-foot', {}, hint ? h('span.hint', {}, hint) : h('span'), count) : null;
@@ -151,7 +167,159 @@ export const colgroup = (widths) => h('colgroup', {}, widths.map((w) => h('col',
 
 /** Replace the children of `el`. */
 export function render(el, ...children) {
+  queueMicrotask(placeHelp);   // a bubble whose (?) was painted over goes with it
   el.replaceChildren();
   append(el, children);
   return el;
+}
+
+// -- controls the personalisation and Settings share ------------------------------------
+
+/** An on/off switch. It flips itself and tells `onchange`; nothing repaints under it. */
+export function toggle(on, { label, onchange = null, disabled = false } = {}) {
+  const b = h('button.switch', { type: 'button', role: 'switch', 'aria-checked': String(Boolean(on)), 'aria-label': label, disabled: disabled || null });
+  b.addEventListener('click', () => {
+    const next = b.getAttribute('aria-checked') !== 'true';
+    b.setAttribute('aria-checked', String(next));
+    onchange?.(next, b);
+  });
+  return b;
+}
+
+/**
+ * The (?) next to a name: what it means opens in a bubble under it, and goes
+ * away with a click anywhere else, Escape, or the page repainting under it.
+ * One bubble at a time; `content` is what goes in it (nodes, or a function).
+ */
+let bubble = null, anchor = null;
+function closeHelp() {
+  bubble?.remove();
+  anchor?.setAttribute('aria-expanded', 'false');
+  bubble = anchor = null;
+}
+function placeHelp() {
+  if (!bubble || !anchor) return;
+  if (!anchor.isConnected) { closeHelp(); return; }
+  const r = anchor.getBoundingClientRect(), w = bubble.offsetWidth, vw = document.documentElement.clientWidth;
+  const left = Math.max(16, Math.min(r.left - 14, vw - w - 16));
+  bubble.style.left = `${left + scrollX}px`;
+  bubble.style.top = `${r.bottom + scrollY + 10}px`;
+  bubble.style.setProperty('--arrow', `${r.left + r.width / 2 - left - 5}px`);
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (e) => { if (bubble && !e.target.closest('.help-bubble, .help-q')) closeHelp(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeHelp(); });
+  addEventListener('resize', placeHelp);
+}
+export function helpButton(content, label = 'What is this?') {
+  const b = h('button.help-q', { type: 'button', 'aria-label': label, 'aria-expanded': 'false' }, '?');
+  b.addEventListener('click', () => {
+    if (anchor === b) { closeHelp(); return; }
+    closeHelp();
+    anchor = b;
+    b.setAttribute('aria-expanded', 'true');
+    bubble = h('div.help-bubble', { role: 'dialog', 'aria-label': label }, typeof content === 'function' ? content() : content);
+    document.body.append(bubble);
+    placeHelp();
+  });
+  return b;
+}
+
+const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6"></path><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"></path></svg>';
+
+/**
+ * A password field with an eye. The eye shows or hides every password of the
+ * same form at once, so the two copies of a new one can be compared by sight.
+ */
+export function passwordInput(attrs = {}) {
+  const input = h('input', { type: 'password', spellcheck: 'false', autocapitalize: 'off', 'data-pw': '', ...attrs });
+  const eye = h('button.eye', { type: 'button', 'aria-label': 'Show the password', 'aria-pressed': 'false' }, svg(EYE));
+  eye.addEventListener('click', () => {
+    const show = eye.getAttribute('aria-pressed') !== 'true';
+    const scope = eye.closest('form') ?? eye.parentElement;
+    for (const other of scope.querySelectorAll('.pw')) {
+      other.querySelector('input').type = show ? 'text' : 'password';
+      const e = other.querySelector('.eye');
+      e.setAttribute('aria-pressed', String(show));
+      e.setAttribute('aria-label', show ? 'Hide the password' : 'Show the password');
+      e.replaceChildren(svg(show ? EYE_OFF : EYE));
+    }
+  });
+  return h('div.pw', {}, input, eye);
+}
+
+const STRENGTH = ['Too weak.', 'Weak.', 'Good.', 'Strong.'];
+export const PASSWORD_HINT = 'Three uncommon words, or 12 characters with capitals, a digit and a symbol.';
+const ADVICE = {
+  common: 'One of the passwords people try first.',
+  short: 'At least 12 characters.',
+  'few-words': 'Three uncommon words, or capitals, digits and a symbol with more than one word and a year.',
+  patterns: 'Repeats and keyboard runs count for little.',
+  'one-class': 'Make it longer, or mix in capitals, digits or symbols.',
+  ok: '',
+};
+export const passwordAccepted = (pw) => assessPassword(pw).score >= ENFORCE_MIN;
+
+/** Four bars and a line under a new password, kept up to date as it is typed. */
+export function strengthMeter(input, { onchange = null } = {}) {
+  const bars = h('div.meter', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'));
+  const say = h('span.say', { 'aria-live': 'polite' });
+  const refresh = () => {
+    const pw = input.value;
+    if (!pw) { bars.dataset.level = ''; say.textContent = PASSWORD_HINT; say.className = 'say'; }
+    else {
+      const { score, advice } = assessPassword(pw);
+      bars.dataset.level = String(score);
+      say.textContent = `${STRENGTH[score]} ${ADVICE[advice] ?? ''}`.trim();
+      say.className = `say ${score >= ENFORCE_MIN ? 'ok' : score === 0 ? 'bad' : ''}`;
+    }
+    onchange?.();
+  };
+  input.addEventListener('input', refresh);
+  refresh();
+  return h('div.strength', {}, bars, say);
+}
+
+/** Under the second copy of a new password: the same or not. */
+export function sameAs(first, second, { onchange = null } = {}) {
+  const say = h('span.say', { 'aria-live': 'polite' });
+  const refresh = () => {
+    const ok = first.value === second.value;
+    say.textContent = second.value ? (ok ? 'The same.' : 'Not the same as above.') : '';
+    say.className = `say ${second.value ? (ok ? 'ok' : 'bad') : ''}`;
+    onchange?.();
+  };
+  first.addEventListener('input', refresh);
+  second.addEventListener('input', refresh);
+  refresh();
+  return say;
+}
+
+/**
+ * The CORS list as one line of text, with what the module keeps (127
+ * characters) counted and the format checked while it is typed. `mustAllow`
+ * are the hosts that have to stay on it: the page this Manager runs on and
+ * the module's own name; a list without them would shut this Manager out.
+ * The input carries `originOk()` for the form to ask before it sends.
+ */
+export function originField(label, value, { mustAllow = [], hint = null, oninput = null } = {}) {
+  const input = h('input.mono', { type: 'text', value, spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
+  const problem = h('span.say.bad', { 'aria-live': 'polite' });
+  const check = () => checkOrigin(input.value, { mustAllow: typeof mustAllow === 'function' ? mustAllow() : mustAllow });
+  const refresh = () => {
+    const c = check();
+    problem.textContent = c.empty ? 'An empty list lets no page in.'
+      : c.bad.length ? `${c.bad.map((e) => `“${e}”`).join(', ')}: not a host, host:port or *.domain.`
+        : c.missing.length ? `${c.missing.join(', ')} would be shut out, and the Manager there with it.`
+          : '';
+    input.setAttribute('aria-invalid', String(!c.ok));
+    oninput?.(input.value, c);
+  };
+  input.addEventListener('input', refresh);
+  input.originOk = () => check().ok;
+  const f = field(label, input, hint, { counter: (v) => { const n = v.trim().length; return { text: `${n} / ${ORIGIN_MAX}`, over: n > ORIGIN_MAX }; } });
+  f.append(problem);
+  refresh();
+  return f;
 }
