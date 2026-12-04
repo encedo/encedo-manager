@@ -499,32 +499,43 @@ if (!(await waitFor(`(() => {
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'This module is new.'`, 15000))) await fail('the wiped module did not show the welcome');
 await shot('smoke-personalise-welcome.png');
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Start').click(); true`);
-if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Make it yours.' && [...document.querySelectorAll('option')].some(o => o.value === 'dev')`))) await fail('the form did not open with the names from the broker');
-// an empty form is refused before anything reaches the module
-await evaluate(`document.querySelector('form.card').requestSubmit(); true`);
-if (!(await waitFor(`document.body.textContent.includes('Say what the module should call you.')`))) await fail('an empty name was not refused');
-await evaluate(`(() => {
-  const form = document.querySelector('form.card');
+// four short steps: who, the name, the settings, the check
+if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Who it belongs to'`))) await fail('the form did not open on its first step');
+// an empty step is not passed: Next stays off until it is filled in
+if (!(await evaluate(`[...document.querySelectorAll('.setup-foot button')].find(b => b.textContent === 'Next')?.disabled`))) await fail('an empty first step can be passed');
+const fillYou = (password) => evaluate(`(() => {
+  const form = document.querySelector('form.setup-card');
   const set = (input, value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
   const inputs = [...form.querySelectorAll('input')];
   set(inputs.find(i => i.autocomplete === 'nickname'), 'Ann');
   set(inputs.find(i => i.type === 'email'), 'ann@example.com');
-  const pws = inputs.filter(i => i.type === 'password');
-  set(pws[0], 'first-light'); set(pws[1], 'first-light');
+  for (const pw of inputs.filter(i => i.autocomplete === 'new-password')) set(pw, ${JSON.stringify(password)});
   return true;
 })()`);
+await fillYou('demo2');   // too weak: the floor refuses it
+if (!(await evaluate(`[...document.querySelectorAll('.setup-foot button')].find(b => b.textContent === 'Next')?.disabled`))) await fail('a weak password passes the floor');
+await fillYou('orbit walnut lantern meadow');
+if (!(await waitFor(`![...document.querySelectorAll('.setup-foot button')].find(b => b.textContent === 'Next')?.disabled`))) await fail('a strong password is refused');
 await shot('smoke-personalise-form.png');
-await evaluate(`document.querySelector('form.card').requestSubmit(); true`);
+const nextStep = (title) => evaluate(`document.querySelector('form.setup-card').requestSubmit(); true`)
+  .then(() => waitFor(`document.querySelector('h1')?.textContent === ${JSON.stringify(title)}`));
+if (!(await nextStep('Its name'))) await fail('the name step did not open');
+if (!(await waitFor(`[...document.querySelectorAll('button.choice')].some(b => b.textContent === 'dev.ence.do')`))) await fail('the names from the broker are not offered');
+await evaluate(`[...document.querySelectorAll('button.choice')].find(b => b.textContent === 'dev.ence.do').click(); true`);
+if (!(await nextStep('Settings'))) await fail('the settings step did not open');
+if (!(await nextStep('Check and personalise'))) await fail('the check step did not open');
+if (!(await evaluate(`document.body.textContent.includes('dev.ence.do') && !/strong|good/.test([...document.querySelectorAll('dd')].map(d => d.textContent).join(' '))`))) await fail('the check does not show the name, or shows the password strength');
+await evaluate(`document.querySelector('form.setup-card').requestSubmit(); true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Working.'`))) await fail('the personalisation did not start');
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is yours.'`, 30000))) await fail('the personalisation did not finish');
-if (!(await evaluate(`document.querySelector('.blob')?.textContent.trim().split(/\\s+/).length === 24`))) await fail('the 24 words are not shown');
-if (!(await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.startsWith('Continue'))?.disabled`))) await fail('continuing is not gated on the proof');
+if (!(await evaluate(`document.querySelectorAll('.words span').length === 24`))) await fail('the 24 words are not shown');
+if (!(await evaluate(`document.querySelector('button.go')?.disabled`))) await fail('continuing is not gated on the proof');
 await shot('smoke-personalise-done.png');
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Download the PDF').click(); true`);
-if (!(await waitFor(`![...document.querySelectorAll('button')].find(b => b.textContent.startsWith('Continue'))?.disabled`))) await fail('the download did not release the gate');
-await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Continue to sign-in').click(); true`);
+if (!(await waitFor(`!document.querySelector('button.go')?.disabled`))) await fail('the download did not release the gate');
+await evaluate(`document.querySelector('button.go').click(); true`);
 if (!(await waitFor(`!!document.querySelector('#password')`, 15000))) await fail('the sign-in did not come back after personalising');
-await evaluate(`location.hash = '#/'; document.querySelector('#remember').checked = true; document.querySelector('#password').value = 'first-light'; document.querySelector('form').requestSubmit(); true`);
+await evaluate(`location.hash = '#/'; document.querySelector('#remember').checked = true; document.querySelector('#password').value = 'orbit walnut lantern meadow'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('the new password does not open the module');
 // the owner is in the configuration, read when Settings shows (DEV-535: not at sign-in)
 await evaluate(`location.hash = '#/settings'; true`);
@@ -543,7 +554,7 @@ if (!(await waitFor(`document.body.textContent.includes('Verify')`))) await fail
 await shot('smoke-software-update.png');
 if (!(await waitFor(`!!document.querySelector('#password')`, 30000))) await fail('the module did not come back to the sign-in after the firmware install');
 if (!(await waitFor(`document.body.textContent.includes('v2.5.0+mock')`))) await fail('the sign-in does not show the new firmware');
-await evaluate(`location.hash = '#/'; document.querySelector('#remember').checked = true; document.querySelector('#password').value = 'first-light'; document.querySelector('form').requestSubmit(); true`);
+await evaluate(`location.hash = '#/'; document.querySelector('#remember').checked = true; document.querySelector('#password').value = 'orbit walnut lantern meadow'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('could not sign in after the update');
 if (await evaluate(`document.body.textContent.includes('v2.5.0+mock available')`)) await fail('the overview still offers the firmware that is installed');
 
@@ -555,7 +566,7 @@ await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent
 if (!(await waitFor(`document.body.textContent.includes('This page reloads in a moment')`, 15000))) await fail('the Manager was not installed');
 await shot('smoke-software-manager.png');
 if (!(await waitFor(`!!document.querySelector('#password')`, 15000))) await fail('the page did not reload after the Manager install');
-await evaluate(`location.hash = '#/'; document.querySelector('#remember').checked = true; document.querySelector('#password').value = 'first-light'; document.querySelector('form').requestSubmit(); true`);
+await evaluate(`location.hash = '#/'; document.querySelector('#remember').checked = true; document.querySelector('#password').value = 'orbit walnut lantern meadow'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('could not sign in after the Manager install');
 if (!(await waitFor(`document.querySelector('#manager-update')?.textContent === 'Manager 2.1.0+mock installed: reload this page'`))) await fail('the page does not see that the module serves the new Manager');
 
