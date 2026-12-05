@@ -367,7 +367,7 @@ if (!(await waitFor(`!!document.querySelector('svg[aria-label^="Temperature"]')`
 
 // 8. settings: one card of folded sections, each saved on its own - the owner,
 //    the options (DNS on the USB network), the web server, the self-tests read
-//    back, the 24 words, the drives behind FORMAT, the wipe guard, and a password
+//    back, the 24 words, what was set at personalisation shown to read at the foot, the wipe guard, and a password
 //    change under the floor, then one that ends the session
 await evaluate(`location.hash = '#/settings'; true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Ann · my.ence.do'`))) await fail('the settings did not render');
@@ -411,21 +411,8 @@ await evaluate(`(() => {
 if (!(await waitFor(`document.body.textContent.includes('Unlocked with the master passphrase')`))) await fail('the 24 words did not unlock the settings');
 
 await openSec('drives');
-await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Change the drives…').click(); true`);
-if (!(await waitFor(`!!document.querySelector('#s-format')`))) await fail('the drives did not open for a change');
-await evaluate(`(() => {
-  [...document.querySelectorAll('button.preset')].find(b => b.textContent.startsWith('½')).click();
-  const typed = document.querySelector('#s-format');
-  typed.value = 'yes'; typed.dispatchEvent(new Event('input', { bubbles: true }));
-  [...document.querySelectorAll('button')].find(b => b.textContent === 'Format the drives').click(); return true;
-})()`);
-if (!(await waitFor(`${secSays('drives', 'Type FORMAT to confirm')}`))) await fail('the drives were formatted without FORMAT');
-await evaluate(`(() => {
-  const typed = document.querySelector('#s-format');
-  typed.value = 'FORMAT'; typed.dispatchEvent(new Event('input', { bubbles: true }));
-  [...document.querySelectorAll('button')].find(b => b.textContent === 'Format the drives').click(); return true;
-})()`);
-if (!(await waitFor(`${secSays('drives', 'The drives are formatted to the new layout.')}`, 20000))) await fail('the drives were not formatted');
+if (await evaluate(`!!document.querySelector('details[data-sec="drives"] .sec-form, details[data-sec="drives"] .button, details[data-sec="name"] .button, details[data-sec="name"] textarea')`)) await fail('the drives or the certificate can be changed in Settings');
+if (!(await evaluate(`!!document.querySelector('[data-card="once"] details[data-sec="drives"]') && !!document.querySelector('[data-card="once"] details[data-sec="policy"]') && !!document.querySelector('[data-card="once"] details[data-sec="name"]')`))) await fail('what was set at personalisation is not at the foot of Settings');
 await openSec('name');
 await shot('smoke-settings.png');
 
@@ -599,5 +586,5 @@ if (!(await waitFor(`document.querySelector('#manager-update')?.textContent === 
 
 const bad = logs.filter((l) => /EXCEPTION|error/i.test(l));
 if (bad.length) { console.log('console:', bad.join('\n')); await fail('page logged errors'); }
-console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/unpair/do it anyway on a broker 4xx), hardware (health check/tokens/reboot guard/temperature), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/master words/drives behind FORMAT/wipe guard/password change under the floor), sign-out, phone sign-in with per-scope requests, wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
+console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/unpair/do it anyway on a broker 4xx), hardware (health check/tokens/reboot guard/temperature), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/master words/name, policy, self-tests and drives at the foot, to read/wipe guard/password change under the floor), sign-out, phone sign-in with per-scope requests, wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
 await cleanup();

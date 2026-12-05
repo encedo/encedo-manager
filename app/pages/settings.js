@@ -1,10 +1,11 @@
 // Settings: one card in the layout of the personalisation. A folded section per
 // thing the module keeps, its summary on the right, each saved on its own. What
-// was set once (the key policy, the self-tests) shows the same switches, locked.
+// was set once at personalisation (the name and certificate, the key policy, the
+// self-tests, the drives) is at the foot of the page, to read, not to change.
 
 import { POLICIES, parseStorageMode, isOwnDomain } from '../session.js';
 import { h, field, passwordInput, strengthMeter, sameAs } from '../ui.js';
-import { HELP, CC_TESTS, ccSummary, labelled, onSum, fold, laterTag, onceTag, switchRow, drivesEditor, drivesSummary, originEditor } from './parts.js';
+import { HELP, CC_TESTS, ccSummary, labelled, onSum, fold, laterTag, onceTag, switchRow, drivesSummary, originEditor } from './parts.js';
 
 /** DoS guard: 0 off, 1..4 s for the whole header block (http_option_dosprot_mode). */
 const DOS_LEVELS = [[0, 'off'], [1, '1 s'], [2, '2 s'], [3, '3 s'], [4, '4 s']];
@@ -32,14 +33,17 @@ export function renderSettings(session, view) {
     h('div.card', {}, h('div.card-body', {}, h('div.stack-s', {},
       owner(view, config),
       password(session, view),
-      name(session, view, config),
       options(view, config, ppa),
       webServer(view, config),
-      policy(view, config),
-      selfTests(session, view),
-      ppa ? drives(session, view, config) : null,
       master(session, view),
       wipe(view)))),
+    h('div.card', { 'data-card': 'once' }, h('div.card-body', {}, h('div.stack-s', {},
+      h('div', {}, h('h2', {}, 'Set at personalisation'),
+        h('p.soft', { style: 'font-size: 14px;' }, 'Chosen once and kept for the life of the module. To change any of it, wipe the module and personalise it again.')),
+      name(session, view, config),
+      policy(view, config),
+      selfTests(session, view),
+      ppa ? drives(view, config) : null))),
   ];
 }
 
@@ -106,41 +110,18 @@ function password(session, view) {
     ], 'Change the password'));
 }
 
-// -- name and certificate ---------------------------------------------------------------
+// -- set once: name and certificate, key policy, self-tests, drives ----------------------
 
 function name(session, view, config) {
   const host = config.hostname ?? session.currentName();
-  const { playground, model, online } = session.state;
+  const { playground, model } = session.state;
   const own = !playground && isOwnDomain(host);
   const cert = playground ? 'the playground’s' : own ? 'yours, imported' : 'from Encedo, renewed by the check-in';
   const rows = [['Name', host], ['Certificate', cert]];
   if (view.hasDrives() && config.ip) rows.push(['USB address', config.ip]);
   if (model === 'epa' && !playground) rows.push(['Technical name', session.currentName()]);
-  const busy = view.busy === 'name';
-
-  let actions = null;
-  if (own) {
-    const crt = h('textarea', { id: 's-crt', rows: 4, spellcheck: 'false', placeholder: '-----BEGIN CERTIFICATE-----', oninput: (e) => { view.crtText = e.target.value; } });
-    crt.value = view.crtText ?? '';
-    const file = h('input', { type: 'file', hidden: true, accept: '.crt,.cer,.pem,.der', onchange: (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) view.importCertificate(f); } });
-    actions = [
-      h('p.soft', { style: 'font-size: 14px;' }, 'A domain of your own: the module makes the key and a certificate request (CSR); you have it signed and import the certificate here.'),
-      h('div.row', {},
-        h('button.button.plain', { type: 'button', disabled: view.busy ? true : null, onclick: () => view.makeCsr() }, 'Download a certificate request')),
-      field('Certificate, PEM', crt),
-      h('div.row', {},
-        h('button.button', { type: 'button', disabled: view.busy ? true : null, onclick: () => view.importCertificate(crt.value) }, busy ? 'Importing…' : 'Import the certificate'),
-        h('button.button.plain', { type: 'button', disabled: view.busy ? true : null, onclick: () => file.click() }, 'From a file'), file)];
-  } else if (!playground && /\.ence\.do$/.test(host)) {
-    actions = h('div.row', {},
-      h('button.button.plain', { type: 'button', disabled: !online || view.busy ? true : null, onclick: () => view.renewCertificate(host.replace(/\.ence\.do$/, '')) }, busy ? 'Asking Encedo…' : 'Get the certificate from Encedo now'),
-      online ? null : h('span.mono.muted', { style: 'font-size: 12px;' }, 'api.encedo.com cannot be reached'));
-  }
-  return fold(view.open, 'name', 'Name and certificate', null, h('span.sum', {}, `${host} · ${playground ? 'the playground’s' : own ? 'your own' : 'Encedo'}`), [
-    h('dl.review-kv', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
-    h('p.say', {}, 'Set at personalisation. Another name means wiping the module and personalising it again.'),
-    actions,
-    said(view, 'name')]);
+  return fold(view.open, 'name', 'Name and certificate', onceTag(), h('span.sum', {}, `${host} · ${playground ? 'the playground’s' : own ? 'your own' : 'Encedo'}`),
+    h('dl.review-kv', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
 }
 
 // -- options ----------------------------------------------------------------------------
@@ -185,12 +166,9 @@ function webServer(view, config) {
     ], 'Save the web server'));
 }
 
-// -- set once ---------------------------------------------------------------------------
-
 function policy(view, config) {
   const on = new Set(Array.isArray(config.policy) ? config.policy : []);
   return fold(view.open, 'policy', 'Key policy', onceTag(), h('span.sum', {}, onSum(POLICIES.map(([k]) => [HELP[k][0], on.has(k)]))), [
-    h('p.say', {}, 'Chosen at personalisation. Changing it means wiping the module.'),
     h('div.switch-group', {}, POLICIES.map(([k]) => switchRow(k, on.has(k), null, { disabled: true })))]);
 }
 
@@ -198,39 +176,19 @@ function selfTests(session, view) {
   const mode = session.state.status?.cc_mode;
   const known = typeof mode === 'number';
   return fold(view.open, 'cc', labelled('Self-tests', 'cc'), onceTag(), h('span.sum', {}, known ? ccSummary(mode) : 'not reported'), known
-    ? [h('p.say', {}, 'Which self-tests run while the module works. All on is CC mode. Chosen at personalisation.'),
+    ? [h('p.say', {}, 'Which self-tests run while the module works. All on is CC mode.'),
       h('div.switch-group', {}, CC_TESTS.map(([k, bit]) => switchRow(k, !(mode & bit), null, { disabled: true })))]
     : h('p.say', {}, 'This firmware does not report its self-tests.'));
 }
 
-// -- drives (PPA) -----------------------------------------------------------------------
-
-function drives(session, view, config) {
+function drives(view, config) {
   const total = view.totalGb();
   const now = view.drivesNow();
-  const sum = h('span.sum', {}, drivesSummary(now, total));
   const m = parseStorageMode(config.storage_mode);
-  const kv = h('dl.review-kv', {},
-    h('dt', {}, 'Regular disk'), h('dd', {}, `${now.disk0Gb} GB, ${m.show ? (m.rw ? 'shown, writable' : 'shown, read-only') : 'hidden'}`),
-    h('dt', {}, 'Secure drive'), h('dd', {}, `${total - now.disk0Gb} GB, ${m.xts ? 'XTS' : 'CTR'}`));
-  if (!view.drivesOpen) {
-    return fold(view.open, 'drives', labelled('Drives', 'drives'), null, sum, [
-      kv,
-      h('p.say', {}, 'Changing the split or the cipher formats both drives. What is on them is lost; the keys in the keychain are not.'),
-      h('div.row', {}, h('button.button.plain', { type: 'button', disabled: view.busy ? true : null, onclick: () => view.openDrives() }, 'Change the drives…')),
-      said(view, 'drives')]);
-  }
-  const d = view.draft('drives');
-  const typed = h('input.mono', { id: 's-format', type: 'text', placeholder: 'FORMAT', spellcheck: 'false', autocomplete: 'off', value: d.typed ?? '', oninput: (e) => { d.typed = e.target.value; } });
-  const busy = view.busy === 'drives';
-  return fold(view.open, 'drives', labelled('Drives', 'drives'), null, sum, [
-    drivesEditor(d, total),
-    h('p.error', {}, 'Both drives are formatted. Everything on them is lost; the keys in the keychain are not.'),
-    field('Type FORMAT to be sure', typed),
-    h('div.row', {},
-      h('button.button.exposed', { type: 'button', disabled: view.busy ? true : null, onclick: () => view.changeDrives() }, busy ? 'Formatting…' : 'Format the drives'),
-      h('button.button.plain', { type: 'button', disabled: busy || null, onclick: () => view.closeDrives() }, 'Keep them as they are')),
-    said(view, 'drives')]);
+  return fold(view.open, 'drives', labelled('Drives', 'drives'), onceTag(), h('span.sum', {}, drivesSummary(now, total)),
+    h('dl.review-kv', {},
+      h('dt', {}, 'Regular disk'), h('dd', {}, `${now.disk0Gb} GB, ${m.show ? (m.rw ? 'shown, writable' : 'shown, read-only') : 'hidden'}`),
+      h('dt', {}, 'Secure drive'), h('dd', {}, `${total - now.disk0Gb} GB, ${m.xts ? 'XTS' : 'CTR'}`)));
 }
 
 // -- the 24 words and the wipe ----------------------------------------------------------

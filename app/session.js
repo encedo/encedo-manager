@@ -921,23 +921,6 @@ export class Session extends EventTarget {
   }
 
   /**
-   * A new split or cipher for the drives (PPA). The module formats both of them:
-   * what is on them is gone, the keychain is not. Busy until the format is done.
-   */
-  async changeDrives({ storage_disk0size, storage_mode }) {
-    await this.hem.setConfig(undefined, { storage_disk0size, storage_mode });
-    await this.#waitFormatted(null);
-    return this.refreshConfig();
-  }
-
-  /** A certificate request for the module's name, for a domain of the owner's own: base64 DER. */
-  async makeCsr() {
-    const answer = await this.hem.setConfig(undefined, { gen_csr: true });
-    if (!answer?.csr) throw new HemError('The module made no certificate request', { code: 'no_csr' });
-    return answer.csr;
-  }
-
-  /**
    * Change the everyday password. The module then answers to a key this browser
    * no longer holds, so the session ends here: the next sign-in uses the new one.
    * The 24 words are untouched.
