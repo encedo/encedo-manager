@@ -1,6 +1,6 @@
 // Sign-in: waiting for the module, the password form, the phone request.
 
-import { h, mark, render, plainHttpBanner, moduleLabel } from '../ui.js';
+import { h, mark, render, plainHttpBanner, moduleLabel, passwordInput } from '../ui.js';
 import { versionLabel, PRODUCT } from '../version.js';
 import { describeError } from '../session.js';
 import { veil } from '../shell.js';
@@ -71,7 +71,8 @@ function buttons(session, view) {
 function form(session, view) {
   const { state } = session;
   const local = view.local;   // { busy, error, phone: { pending, cancel, secondsLeft } }
-  const pw = h('input', { id: 'password', type: 'password', autocomplete: 'current-password', required: true, disabled: local.busy || null });
+  const pwBox = passwordInput({ id: 'password', autocomplete: 'current-password', required: true, disabled: local.busy || null });
+  const pw = pwBox.querySelector('input');
 
   // v1 asked for the password at every operation and offered to stop asking;
   // this is the same offer, made once, before any of them.
@@ -96,7 +97,7 @@ function form(session, view) {
       local.phone ? null : h('div.stack-s', {},
         h('div.field', {},
           h('input', { type: 'text', name: 'username', autocomplete: 'username', value: 'user', hidden: true, 'aria-hidden': 'true', tabindex: '-1' }),
-          h('label', { for: 'password' }, 'Password'), pw),
+          h('label', { for: 'password' }, 'Password'), pwBox),
         h('div.tick-row', {},
           h('label.tick', { for: 'remember' }, keep, h('span', {}, 'Remember the password for this session')),
           h('button.linkish', { type: 'button', onclick: () => view.lostPassword() }, 'Lost password?'))),

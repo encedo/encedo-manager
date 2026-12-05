@@ -5,7 +5,7 @@
 
 import { POLICIES, parseStorageMode, isOwnDomain } from '../session.js';
 import { h, field, passwordInput, strengthMeter, sameAs } from '../ui.js';
-import { HELP, CC_TESTS, ccSummary, labelled, onSum, fold, laterTag, onceTag, switchRow, drivesSummary, originEditor } from './parts.js';
+import { HELP, CC_TESTS, ccSummary, labelled, onSum, fold, switchRow, drivesSummary, originEditor } from './parts.js';
 
 /** DoS guard: 0 off, 1..4 s for the whole header block (http_option_dosprot_mode). */
 const DOS_LEVELS = [[0, 'off'], [1, '1 s'], [2, '2 s'], [3, '3 s'], [4, '4 s']];
@@ -25,17 +25,18 @@ export function renderSettings(session, view) {
     ];
   }
   const ppa = view.hasDrives();
+  // Signed in with the 24 words is how a lost password is replaced: the password section opens.
+  if (session.state.master && !('password' in view.open)) view.open.password = true;
   return [
     pageHead(`${config.user || 'This module'} · ${config.hostname ?? session.currentName()}`,
       session.state.master
-        ? 'Unlocked with the master passphrase: what is changed here is authorised by the 24 words.'
+        ? 'Signed in with the 24 words: set a new password below. What is changed here is authorised by the master key.'
         : 'Everything here is stored on the module. Open a section to change it; each one is saved on its own.'),
     h('div.card', {}, h('div.card-body', {}, h('div.stack-s', {},
       owner(view, config),
       password(session, view),
       options(view, config, ppa),
       webServer(view, config),
-      master(session, view),
       wipe(view)))),
     h('div.card', { 'data-card': 'once' }, h('div.card-body', {}, h('div.stack-s', {},
       h('div', {}, h('h2', {}, 'Set at personalisation'),
@@ -71,7 +72,7 @@ function saving(view, sec, onsubmit, body, label) {
 function owner(view, config) {
   const d = view.draft('owner');
   const user = h('input', { type: 'text', maxlength: 63, value: d.user, autocomplete: 'off', oninput: (e) => { d.user = e.target.value; } });
-  const email = h('input', { type: 'email', maxlength: 63, value: d.email, autocomplete: 'off', oninput: (e) => { d.email = e.target.value; } });
+  const email = h('input', { type: 'text', inputmode: 'email', spellcheck: 'false', autocapitalize: 'off', maxlength: 63, value: d.email, autocomplete: 'off', oninput: (e) => { d.email = e.target.value; } });
   user.id = 's-user'; email.id = 's-email';
   return fold(view.open, 'owner', 'Owner', null, h('span.sum', {}, [config.user, config.email].filter(Boolean).join(' · ') || '—'),
     saving(view, 'owner', () => view.saveOwner(), h('div.form-grid', {},
@@ -120,7 +121,7 @@ function name(session, view, config) {
   const rows = [['Name', host], ['Certificate', cert]];
   if (view.hasDrives() && config.ip) rows.push(['USB address', config.ip]);
   if (model === 'epa' && !playground) rows.push(['Technical name', session.currentName()]);
-  return fold(view.open, 'name', 'Name and certificate', onceTag(), h('span.sum', {}, `${host} · ${playground ? 'the playground’s' : own ? 'your own' : 'Encedo'}`),
+  return fold(view.open, 'name', 'Name and certificate', null, h('span.sum', {}, `${host} · ${playground ? 'the playground’s' : own ? 'your own' : 'Encedo'}`),
     h('dl.review-kv', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
 }
 
@@ -135,10 +136,10 @@ function options(view, config, ppa) {
   const show = () => { sum.textContent = `${keys.filter((k) => d[k]).length} of ${keys.length} on · ${view.fixedOrigins().length + d.origins.length} web origins`; };
   const origins = originEditor({
     fixed: () => view.fixedOrigins(), list: d.origins, add: (raw) => view.addOrigin(raw), remove: (i) => view.removeOrigin(i), text: () => view.originText(),
-    onchange: show,
+    onchange: show, id: 's-origin-add', hold: d,
   });
   show();
-  return fold(view.open, 'options', 'Options', laterTag(), sum,
+  return fold(view.open, 'options', 'Options', null, sum,
     saving(view, 'options', () => view.saveOptions(), [
       h('div.switch-group', {}, keys.map((k) => switchRow(k, d[k], (v) => { d[k] = v; show(); }))),
       h('div.field', {}, h('span.field-label', {}, labelled('Allowed web origins', 'origin')), origins),
@@ -158,7 +159,7 @@ function webServer(view, config) {
       show();
     } }, t)));
   show();
-  return fold(view.open, 'web', 'Web server', laterTag(), sum,
+  return fold(view.open, 'web', 'Web server', null, sum,
     saving(view, 'web', () => view.saveWeb(), [
       h('div.switch-group', {}, switchRow('hsts', d.hsts, (v) => { d.hsts = v; show(); })),
       h('div.field', {}, h('span.field-label', {}, labelled('DoS guard', 'dosprot')), levels,
@@ -168,14 +169,14 @@ function webServer(view, config) {
 
 function policy(view, config) {
   const on = new Set(Array.isArray(config.policy) ? config.policy : []);
-  return fold(view.open, 'policy', 'Key policy', onceTag(), h('span.sum', {}, onSum(POLICIES.map(([k]) => [HELP[k][0], on.has(k)]))), [
+  return fold(view.open, 'policy', 'Key policy', null, h('span.sum', {}, onSum(POLICIES.map(([k]) => [HELP[k][0], on.has(k)]))), [
     h('div.switch-group', {}, POLICIES.map(([k]) => switchRow(k, on.has(k), null, { disabled: true })))]);
 }
 
 function selfTests(session, view) {
   const mode = session.state.status?.cc_mode;
   const known = typeof mode === 'number';
-  return fold(view.open, 'cc', labelled('Self-tests', 'cc'), onceTag(), h('span.sum', {}, known ? ccSummary(mode) : 'not reported'), known
+  return fold(view.open, 'cc', labelled('Self-tests', 'cc'), null, h('span.sum', {}, known ? ccSummary(mode) : 'not reported'), known
     ? [h('p.say', {}, 'Which self-tests run while the module works. All on is CC mode.'),
       h('div.switch-group', {}, CC_TESTS.map(([k, bit]) => switchRow(k, !(mode & bit), null, { disabled: true })))]
     : h('p.say', {}, 'This firmware does not report its self-tests.'));
@@ -185,29 +186,13 @@ function drives(view, config) {
   const total = view.totalGb();
   const now = view.drivesNow();
   const m = parseStorageMode(config.storage_mode);
-  return fold(view.open, 'drives', labelled('Drives', 'drives'), onceTag(), h('span.sum', {}, drivesSummary(now, total)),
+  return fold(view.open, 'drives', labelled('Drives', 'drives'), null, h('span.sum', {}, drivesSummary(now, total)),
     h('dl.review-kv', {},
       h('dt', {}, 'Regular disk'), h('dd', {}, `${now.disk0Gb} GB, ${m.show ? (m.rw ? 'shown, writable' : 'shown, read-only') : 'hidden'}`),
       h('dt', {}, 'Secure drive'), h('dd', {}, `${total - now.disk0Gb} GB, ${m.xts ? 'XTS' : 'CTR'}`)));
 }
 
-// -- the 24 words and the wipe ----------------------------------------------------------
-
-function master(session, view) {
-  if (session.state.master) {
-    return fold(view.open, 'master', 'Master passphrase', null, h('span.sum', {}, '24 words · in use'),
-      h('p.say', {}, 'The settings are authorised with the master secret, not the password, until this token expires or you sign out.'));
-  }
-  const words = h('textarea', { id: 's-words', rows: 3, placeholder: 'the twenty-four words, separated by spaces', spellcheck: 'false', autocomplete: 'off', oninput: (e) => { view.words = e.target.value; } });
-  words.value = view.words ?? '';
-  const busy = view.busy === 'master';
-  return fold(view.open, 'master', 'Master passphrase', null, h('span.sum', {}, '24 words'),
-    h('form.sec-form', { onsubmit: (e) => { e.preventDefault(); view.useMaster(words.value); } },
-      h('p.soft', { style: 'font-size: 14px;' }, 'The words are the master secret itself. Type them here to authorise what follows with the master key instead of the password; a mistyped word is named before anything is sent.'),
-      field('The 24 words', words),
-      h('div.row', {}, h('button.button.plain', { type: 'submit', disabled: view.busy ? true : null }, busy ? 'Checking…' : 'Unlock the settings with them')),
-      said(view, 'master')));
-}
+// -- the wipe ---------------------------------------------------------------------------
 
 function wipe(view) {
   const busy = view.busy === 'wipe';

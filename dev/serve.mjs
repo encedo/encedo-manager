@@ -15,7 +15,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign as cryptoSign, randomUUID } from 'node:crypto';
 import { UI_PUBLISHERS } from '../app/release.js';
 import { mnemonicToEntropy } from '../sdk/hem-sdk.js';
 
@@ -306,6 +306,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
     }
   }
 
+  const DEVICE_KEY = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const scopeOf = (req) => jwtPayload((req.headers.authorization ?? '').replace(/^Bearer /, ''))?.scope ?? '';
 
   /** Returns [status, body] or null when the path is not a mock path. */
@@ -326,6 +327,8 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       blv: 'Encedo Secure Bootloader v2.0.1',
       blk: 'qS5cxes2jANu+Jd6vMSedHE6fKGzO1aEwnTACrCwd/k=',
       bls: 'wutHuWWYlNualnZz6/uZu6VGBGBf2OtAIbn7VR1inq0pa8yAtoXzCXQoNZnk6qXXiD1s4SR7Dl32+J6Tvw0jhw==',
+      fwc: 'bafybeigdyrztmockfirmwarereleasecidnotarealonexxxxxxxxxxxxx',   // 59 characters, as a release build's
+      blc: 'bafybeihmockbootloaderreleasecidnotarealoneyyyyyyyyyyyyyyyyy',
       uis: state.uis,   // the installed Manager: INSTALLED_UIS, then MANAGER_UIS once that is installed
     }];
     // The fields a real PPA answers with — no hostname (that is in the config),
@@ -346,6 +349,25 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
         cc_mode: state.ccMode,
       }];
     }
+    // Attestation: a token signed by a device key made at start, as the firmware's
+    // (header jwk, kid = SHA-1 of the point); no device certificate, so the chain
+    // to the Encedo Root CA cannot be checked here.
+    if (p === '/mock/api/system/config/attestation' || p.startsWith('/mock/api/system/config/attestation/')) {
+      if (!scopeOf(req)) return [401, { error: 'token' }];
+      if (method === 'GET') return [200, { genuine: 'bW9jaw==.MTc5NDU3NjI0MA==.bW9jaw==' }];
+      const jwk = DEVICE_KEY.publicKey.export({ format: 'jwk' });
+      const point = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]);
+      const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+      const now = Math.floor(Date.now() / 1000);
+      const head = b64({ alg: 'ES256', typ: 'encedo-attest+jwt', kid: createHash('sha1').update(point).digest('hex'), jwk: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y } });
+      const claims = b64({ iss: 'https://attest.encedo.com', iat: now, exp: now + 300, jti: randomUUID(), aud: body.aud, nonce: body.nonce,
+        device: { hwv: epa ? 'EPA rev 1.0' : 'PPA rev 2.2', fwv: state.fwv } });
+      const sig = cryptoSign('sha256', Buffer.from(`${head}.${claims}`), { key: DEVICE_KEY.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+      return [200, { attestation: `${head}.${claims}.${sig}` }];
+    }
+    // attest.encedo.com: knows every mock module
+    if (p === '/mockattest/v1/device/validate') return [200, { status: 'valid_unverified' }];
+    if (p === '/mockattest/v1/device/pki') return [200, { certificates: [] }];
     if (p === '/mock/api/system/selftest') {
       if (!scopeOf(req)) return [403, { error: 'scope' }];
       const now = Math.floor(Date.now() / 1000);

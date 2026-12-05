@@ -328,7 +328,7 @@ function renameBlock(key, view) {
 function shareBlock(session, key, detail, view) {
   // Kept on the view, so making the code (which repaints) does not empty the fields.
   const note = h('input', { type: 'text', maxlength: 120, placeholder: 'What this key is for', value: view.shareNote ?? '', oninput: (e) => { view.shareNote = e.target.value; } });
-  const email = h('input', { type: 'email', placeholder: 'bob@example.com', value: view.shareEmail ?? '', oninput: (e) => { view.shareEmail = e.target.value; } });
+  const email = h('input', { type: 'text', inputmode: 'email', spellcheck: 'false', autocapitalize: 'off', placeholder: 'bob@example.com', value: view.shareEmail ?? '', oninput: (e) => { view.shareEmail = e.target.value; } });
   const share = view.share?.kid === key.kid ? view.share : null;
   const online = session.state.online;
 

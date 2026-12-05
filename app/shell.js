@@ -2,7 +2,7 @@
 // the modal that covers them both while the module is waiting on a phone.
 
 import { ROUTES, href } from './router.js';
-import { h, mark, icon, render, plainHttpBanner, moduleLabel } from './ui.js';
+import { h, mark, icon, render, plainHttpBanner, moduleLabel, passwordInput } from './ui.js';
 import { versionLabel, PRODUCT } from './version.js';
 import { describeScope } from './session.js';
 
@@ -57,7 +57,8 @@ export function askingModal(asking) {
  * somebody who has changed their mind.
  */
 function passwordModal(asking) {
-  const pw = h('input', { id: 'scope-password', type: 'password', autocomplete: 'current-password', autofocus: true, required: true });
+  const pwBox = passwordInput({ id: 'scope-password', autocomplete: 'current-password', autofocus: true, required: true });
+  const pw = pwBox.querySelector('input');
   const keep = h('input', { id: 'scope-remember', type: 'checkbox' });
   const submit = (ev) => { ev.preventDefault(); if (pw.value) asking.submit(pw.value, keep.checked); };
   return veil('password-title',
@@ -71,7 +72,7 @@ function passwordModal(asking) {
             'The module wants your approval to ',
             h('b', { style: 'font-weight: 600; color: var(--ink);' }, describeScope(asking.scope)),
             '. Your password stays in this browser: it derives a key here, and the module sees a signed challenge.')),
-        h('div.field', {}, h('label', { for: 'scope-password' }, 'Password'), pw),
+        h('div.field', {}, h('label', { for: 'scope-password' }, 'Password'), pwBox),
         h('label.tick', { for: 'scope-remember' }, keep, h('span', {}, 'Do not ask again this session')),
         h('div.row', {},
           h('button.button', { type: 'submit' }, 'Allow'),

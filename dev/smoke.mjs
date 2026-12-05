@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
-import { createServer, MASTER_WORDS } from './serve.mjs';
+import { createServer } from './serve.mjs';
 const NEW_PW = 'copper heron winter oath';   // the password section 8 changes to: above the floor
 
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
@@ -23,7 +23,7 @@ const server = await createServer({ approveAfter: 2 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 // MANAGER_PATH=/dist/ runs the same smoke against the built bundle.
-const url = `${base}${process.env.MANAGER_PATH ?? '/'}?hem=${base}/mock&broker=${base}/mockbroker&releases=${base}/mockpages`;
+const url = `${base}${process.env.MANAGER_PATH ?? '/'}?hem=${base}/mock&broker=${base}/mockbroker&releases=${base}/mockpages&attest=${base}/mockattest`;
 
 const profile = await fs.mkdtemp(path.join(outDir, '.chrome-'));
 const chrome = spawn(chromium, ['--headless=new', '--disable-gpu', '--no-sandbox', `--user-data-dir=${profile}`, `--remote-debugging-port=${DEBUG_PORT}`, '--window-size=1440,900', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' });
@@ -343,8 +343,16 @@ await evaluate(`location.hash = '#/hardware'; true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module reports nothing wrong.'`))) await fail('the hardware page did not render');
 if (!(await evaluate(`document.body.textContent.includes('PPA rev 2.2')`))) await fail('the model is missing');
 if (!(await evaluate(`document.body.textContent.includes('Encedo nGINE FW v1.3.0')`))) await fail('the firmware version is missing');
-if (!(await evaluate(`document.body.textContent.includes('Bootloader signature')`))) await fail('what signed the software is missing');
 if (!(await evaluate(`/\\d+(\\.\\d+)? °C/.test(document.body.textContent)`))) await fail('no temperature');
+if (!(await evaluate(`[...document.querySelectorAll('.status-grid > div')].some(d => d.querySelector('dt').textContent === 'CC mode' && d.querySelector('dd').textContent === '0')`))) await fail('CC mode is not in the grid');
+if (await evaluate(`document.body.textContent.includes('Also reported') || !!document.querySelector('svg[aria-label^="Temperature"]')`)) await fail('the list of other fields or the temperature line is still there');
+// software and attestation: folded, the CIDs inside, and the attestation checked in the browser and by the (mock) service
+if (await evaluate(`document.querySelector('details[data-sec="software"]').open`)) await fail('the software card should start folded');
+await evaluate(`(() => { const d = document.querySelector('details[data-sec="software"]'); d.open = true; d.dispatchEvent(new Event('toggle')); return true; })()`);
+if (!(await evaluate(`document.body.textContent.includes('Release CID') && document.body.textContent.includes('bafybeigdyrztmock')`))) await fail('the firmware release CID is missing');
+await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Attest the module').click(); true`);
+if (!(await waitFor(`document.body.textContent.includes('Signed by the module’s device key') && document.body.textContent.includes('Known to Encedo')`, 15000))) await fail('the attestation did not check out');
+if (!(await evaluate(`document.body.textContent.includes('The module returned no device certificate.') && document.querySelector('details[data-sec="software"] .sum').textContent.endsWith('attested, confirmed by Encedo')`))) await fail('the attestation result is not told');
 
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Run the health check').click(); true`);
 if (!(await waitFor(`document.body.textContent.includes('found nothing wrong')`))) await fail('the health check did not report');
@@ -362,12 +370,9 @@ if (!(await waitFor(`[...document.querySelectorAll('button')].some(b => b.textCo
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Leave it running').click(); true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module reports nothing wrong.'`))) await fail('cancelling the reboot did not return the page');
 
-// the temperature line needs a second reading, which is ten seconds away
-if (!(await waitFor(`!!document.querySelector('svg[aria-label^="Temperature"]')`, 20000))) await fail('the temperature line never drew');
-
 // 8. settings: one card of folded sections, each saved on its own - the owner,
 //    the options (DNS on the USB network), the web server, the self-tests read
-//    back, the 24 words, what was set at personalisation shown to read at the foot, the wipe guard, and a password
+//    back, what was set at personalisation shown to read at the foot, the wipe guard, and a password
 //    change under the floor, then one that ends the session
 await evaluate(`location.hash = '#/settings'; true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Ann · my.ence.do'`))) await fail('the settings did not render');
@@ -402,13 +407,7 @@ if (!(await waitFor(`${secSum('web')} === 'HSTS on · DoS guard 3 s' && ${secSay
 if (!(await evaluate(`${secSum('cc')} === 'all on · CC mode' && [...document.querySelectorAll('details[data-sec="cc"] button.switch')].every(b => b.disabled)`))) await fail('the self-tests are not shown, locked');
 if (!(await evaluate(`[...document.querySelectorAll('details[data-sec="policy"] button.switch')].every(b => b.disabled)`))) await fail('the key policy can be changed');
 
-await openSec('master');
-await evaluate(`(() => {
-  const words = document.querySelector('#s-words');
-  words.value = ${JSON.stringify(MASTER_WORDS)}; words.dispatchEvent(new Event('input', { bubbles: true }));
-  words.form.requestSubmit(); return true;
-})()`);
-if (!(await waitFor(`document.body.textContent.includes('Unlocked with the master passphrase')`))) await fail('the 24 words did not unlock the settings');
+if (await evaluate(`!!document.querySelector('details[data-sec="master"]')`)) await fail('the 24 words are still a section of Settings');
 
 await openSec('drives');
 if (await evaluate(`!!document.querySelector('details[data-sec="drives"] .sec-form, details[data-sec="drives"] .button, details[data-sec="name"] .button, details[data-sec="name"] textarea')`)) await fail('the drives or the certificate can be changed in Settings');
@@ -428,7 +427,7 @@ await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent
 
 await openSec('password');
 const typePw = (next, again) => evaluate(`(() => {
-  for (const [id, v] of [['s-pw-new', ${JSON.stringify(next)}], ['s-pw-again', ${JSON.stringify(again)}]]) { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }
+  for (const [id, v] of [['s-pw-current', 'demo'], ['s-pw-new', ${JSON.stringify(next)}], ['s-pw-again', ${JSON.stringify(again)}]]) { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }
   document.getElementById('s-pw-new').form.requestSubmit(); return true;
 })()`);
 await typePw(NEW_PW, NEW_PW + ' x');
@@ -441,8 +440,8 @@ await evaluate(`document.querySelector('#password').value = 'demo'; document.que
 if (!(await waitFor(`document.body.textContent.includes('The password is not correct.')`))) await fail('the old password still worked');
 await evaluate(`document.querySelector('#remember').checked = true; document.querySelector('#password').value = '${NEW_PW}'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`!!document.querySelector('.sidebar')`))) await fail('the new password did not sign in');
-// Signing in again lands on the page that was open, and the master authorisation went with the old session.
-if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Ann R · my.ence.do' && !document.body.textContent.includes('Unlocked with the master passphrase')`))) await fail('the settings still claim the master passphrase is in use');
+// Signing in again lands on the page that was open.
+if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Ann R · my.ence.do'`))) await fail('the settings did not come back after signing in again');
 await evaluate(`location.hash = '#/'; true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('the overview did not come back');
 
@@ -522,7 +521,7 @@ const fillYou = (password) => evaluate(`(() => {
   const set = (input, value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
   const inputs = [...form.querySelectorAll('input')];
   set(inputs.find(i => i.autocomplete === 'nickname'), 'Ann');
-  set(inputs.find(i => i.type === 'email'), 'ann@example.com');
+  set(inputs.find(i => i.inputMode === 'email'), 'ann@example.com');
   for (const pw of inputs.filter(i => i.autocomplete === 'new-password')) set(pw, ${JSON.stringify(password)});
   return true;
 })()`);
@@ -586,5 +585,5 @@ if (!(await waitFor(`document.querySelector('#manager-update')?.textContent === 
 
 const bad = logs.filter((l) => /EXCEPTION|error/i.test(l));
 if (bad.length) { console.log('console:', bad.join('\n')); await fail('page logged errors'); }
-console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/unpair/do it anyway on a broker 4xx), hardware (health check/tokens/reboot guard/temperature), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/master words/name, policy, self-tests and drives at the foot, to read/wipe guard/password change under the floor), sign-out, phone sign-in with per-scope requests, wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
+console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/unpair/do it anyway on a broker 4xx), hardware (CC mode/software and attestation folded, CIDs, attested/health check/tokens/reboot guard), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/name, policy, self-tests and drives at the foot, to read/wipe guard/password change under the floor), sign-out, phone sign-in with per-scope requests, wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
 await cleanup();

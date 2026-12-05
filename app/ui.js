@@ -245,21 +245,28 @@ const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18
  * A password field with an eye. The eye shows or hides every password of the
  * same form at once, so the two copies of a new one can be compared by sight.
  */
+// Which password fields (by id) were shown with the eye: a repaint draws them shown again.
+const SHOWN = new Set();
+const showPw = (box, show) => {
+  const input = box.querySelector('input'), e = box.querySelector('.eye');
+  input.type = show ? 'text' : 'password';
+  if (input.id) { if (show) SHOWN.add(input.id); else SHOWN.delete(input.id); }
+  e.setAttribute('aria-pressed', String(show));
+  e.setAttribute('aria-label', show ? 'Hide the password' : 'Show the password');
+  e.replaceChildren(svg(show ? EYE_OFF : EYE));
+};
+
 export function passwordInput(attrs = {}) {
   const input = h('input', { type: 'password', spellcheck: 'false', autocapitalize: 'off', 'data-pw': '', ...attrs });
   const eye = h('button.eye', { type: 'button', 'aria-label': 'Show the password', 'aria-pressed': 'false' }, svg(EYE));
   eye.addEventListener('click', () => {
     const show = eye.getAttribute('aria-pressed') !== 'true';
     const scope = eye.closest('form') ?? eye.parentElement;
-    for (const other of scope.querySelectorAll('.pw')) {
-      other.querySelector('input').type = show ? 'text' : 'password';
-      const e = other.querySelector('.eye');
-      e.setAttribute('aria-pressed', String(show));
-      e.setAttribute('aria-label', show ? 'Hide the password' : 'Show the password');
-      e.replaceChildren(svg(show ? EYE_OFF : EYE));
-    }
+    for (const other of scope.querySelectorAll('.pw')) showPw(other, show);
   });
-  return h('div.pw', {}, input, eye);
+  const box = h('div.pw', {}, input, eye);
+  if (input.id && SHOWN.has(input.id)) showPw(box, true);
+  return box;
 }
 
 const STRENGTH = ['Too weak.', 'Weak.', 'Good.', 'Strong.'];

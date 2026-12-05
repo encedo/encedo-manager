@@ -114,7 +114,7 @@ export const drivesSummary = (f, total) => `${f.disk0Gb} / ${total - f.disk0Gb} 
  * the owner keeps, changed through `add(raw)` (an error text or null) and
  * `remove(i)`; `text()` is the whole list as the module will store it.
  */
-export function originEditor({ fixed, list, add, remove, text, onchange = null }) {
+export function originEditor({ fixed, list, add, remove, text, onchange = null, id = null, hold = {} }) {
   const chips = h('div.chips', {});
   const count = h('span.count');
   const err = h('span.say.bad', { 'aria-live': 'polite' });
@@ -127,10 +127,11 @@ export function originEditor({ fixed, list, add, remove, text, onchange = null }
     count.classList.toggle('over', n > ORIGIN_MAX);
     onchange?.();
   };
-  const input = h('input', { type: 'text', placeholder: 'app.example.com or *.example.com', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Add a web origin' });
-  const doAdd = () => { const problem = add(input.value); err.textContent = problem ?? ''; if (!problem) { input.value = ''; draw(); } input.focus(); };
+  // `hold.adding` keeps what is typed but not added yet, and `id` the focus, across a repaint
+  const input = h('input', { id, type: 'text', placeholder: 'app.example.com or *.example.com', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Add a web origin', value: hold.adding ?? '' });
+  const doAdd = () => { const problem = add(input.value); err.textContent = problem ?? ''; if (!problem) { input.value = ''; hold.adding = ''; draw(); } input.focus(); };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
-  input.addEventListener('input', () => { err.textContent = ''; });
+  input.addEventListener('input', () => { err.textContent = ''; hold.adding = input.value; });
   draw();
   return [
     chips,

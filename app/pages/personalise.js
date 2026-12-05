@@ -152,7 +152,7 @@ function youStep(session, view, refresh) {
   const f = view.form;
   const pg = playgroundHost(session);
   const user = h('input', { type: 'text', value: f.user, autocomplete: 'nickname', oninput: (e) => { f.user = e.target.value; refresh(); } });
-  const email = h('input', { type: 'email', value: f.email, autocomplete: 'email', placeholder: 'optional', oninput: (e) => { f.email = e.target.value; } });
+  const email = h('input', { type: 'text', inputmode: 'email', spellcheck: 'false', autocapitalize: 'off', value: f.email, autocomplete: 'email', placeholder: 'optional', oninput: (e) => { f.email = e.target.value; } });
   const pw = passwordInput({ value: f.password, autocomplete: 'new-password' });
   const pw2 = passwordInput({ value: f.password2, autocomplete: 'new-password' });
   const [a, b] = [pw.querySelector('input'), pw2.querySelector('input')];
@@ -221,7 +221,7 @@ function nameStep(session, view, refresh) {
   if (view.needsEmail()) {
     const say = h('span.say', { 'aria-live': 'polite' });
     const show = () => { const bad = f.email.trim() && !isEmail(f.email); say.textContent = bad ? 'Not an e-mail address.' : mode === 'domain' ? 'Required. The owner of the domain, kept on the module.' : 'Required. The name is registered to it.'; say.className = `say ${bad ? 'bad' : ''}`; };
-    const email = h('input', { id: 'f-email2', type: 'email', value: f.email, autocomplete: 'email', oninput: (e) => { f.email = e.target.value; show(); refresh(); } });
+    const email = h('input', { id: 'f-email2', type: 'text', inputmode: 'email', spellcheck: 'false', autocapitalize: 'off', value: f.email, autocomplete: 'email', oninput: (e) => { f.email = e.target.value; show(); refresh(); } });
     show();
     parts.push(h('div.field', {}, h('label', { for: 'f-email2' }, labelled('E-mail', 'email')), email, say));
   }
@@ -308,7 +308,7 @@ function originBlock(view, refresh) {
   const f = view.form;
   const sum = h('span.sum');
   const inside = originEditor({
-    fixed: () => view.fixedOrigins(), list: f.origins, add: (raw) => view.addOrigin(raw), remove: (i) => view.removeOrigin(i), text: () => view.origin(),
+    fixed: () => view.fixedOrigins(), list: f.origins, add: (raw) => view.addOrigin(raw), remove: (i) => view.removeOrigin(i), text: () => view.origin(), id: 'f-origin-add', hold: view.originHold,
     onchange: () => { sum.textContent = `${view.fixedOrigins().length + f.origins.length} entries`; refresh(); },
   });
   return fold(view.open, 'origin', labelled('Allowed web origins', 'origin'), null, sum, inside);

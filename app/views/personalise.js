@@ -11,6 +11,7 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
     step: 'welcome',          // welcome | form; the rest follows session.state.setup
     page: 0,                  // which of view.pages() the form is on
     form: null,               // filled in when the form opens, from the module's status
+    originHold: {},           // the web origin typed but not added yet, across repaints
     predefs: [],
     predefIp: DEFAULT_IP,     // where every name on the broker's list points in the ence.do DNS
     nameCheck: null,          // the name under ence.do: typing | checking | free | taken | bad | error | claimed

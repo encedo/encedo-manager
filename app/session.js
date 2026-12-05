@@ -2,8 +2,8 @@
 // `session.state` and re-render on the 'change' event; Node tests drive it
 // against a mock. Every network call goes through hem-sdk-js.
 
-import { HEM, HemError, verifyLog, verifyLoggerKey, generateMnemonic, jwtParse } from '../sdk/hem-sdk.browser.js';
-import { isLoopback } from './config.js';
+import { HEM, Attest, HemError, verifyLog, verifyLoggerKey, generateMnemonic, jwtParse } from '../sdk/hem-sdk.browser.js';
+import { isLoopback, DEFAULT_ATTEST } from './config.js';
 import { RELEASES, UI_PUBLISHERS, fetchLatest, checkBundle, managerOffer } from './release.js';
 import { VERSION } from './version.js';
 
@@ -16,9 +16,9 @@ export class Session extends EventTarget {
   #masterToken = null;       // the token the 24 words made: the cache may hand out a password one for the same scope
   #releases;                 // DEV-534: where the Manager's own releases are, and how to read them
 
-  constructor({ hem, broker, service = false, servedByModule = false, releases = RELEASES }, { HEMClass = HEM, fetchImpl = (...a) => globalThis.fetch(...a), publishers = UI_PUBLISHERS } = {}) {
+  constructor({ hem, broker, service = false, servedByModule = false, releases = RELEASES, attest = DEFAULT_ATTEST }, { HEMClass = HEM, fetchImpl = (...a) => globalThis.fetch(...a), publishers = UI_PUBLISHERS } = {}) {
     super();
-    this.urls = { hem, broker };
+    this.urls = { hem, broker, attest };
     this.#releases = { url: releases, servedByModule, fetchImpl, publishers };
     // DEV-532: the SDK does no sign-in (password, 24 words) and no personalisation over
     // plain http unless told to. The Manager tells it to only for a service visit
@@ -48,6 +48,7 @@ export class Session extends EventTarget {
       keys: null,              // the keychain, once a page has asked for it
       logs: null,              // { ids, key, signed } once the log page has asked
       selftest: null,          // the last health check this session ran
+      attestation: null,       // the last attestation this session ran: see attest()
       master: false,           // the settings were unlocked with the 24 words
       remember: false,         // the password is kept for this session, so only the first scope asks
       asking: null,            // { kind, scope, ... } while the person is being asked to authorise something
@@ -610,7 +611,7 @@ export class Session extends EventTarget {
         // Installing takes a dozen seconds or so before the module drops away (2026-12-04, PPA).
         await this.#waitGone({ signal, maxMs: 60_000 });
         // Then it is away for up to 45 s: the page says it is restarting, not that it does not answer.
-        this.#set({ phase: 'probing', attempts: 0, rebootingSince: Date.now(), status: null, keys: null, logs: null, selftest: null, mode: null, config: null, master: false });
+        this.#set({ phase: 'probing', attempts: 0, rebootingSince: Date.now(), status: null, keys: null, logs: null, selftest: null, attestation: null, mode: null, config: null, master: false });
       } else {
         await this.hem.installUi(token);
         step({ step: 'done' });
@@ -936,7 +937,7 @@ export class Session extends EventTarget {
     await this.hem.setUserPassword(token, newPassword, token === master ? {} : { currentPassword });
     this.#masterToken = null;
     this.hem.clearKeys();
-    this.#set({ phase: 'reachable', mode: null, config: null, keys: null, logs: null, selftest: null, master: false });
+    this.#set({ phase: 'reachable', mode: null, config: null, keys: null, logs: null, selftest: null, attestation: null, master: false });
   }
 
   /**
@@ -966,7 +967,7 @@ export class Session extends EventTarget {
   async wipeout() {
     await this.hem.setConfig(undefined, { wipeout: true });
     this.hem.clearKeys();
-    this.#set({ phase: 'probing', attempts: 0, mode: null, config: null, status: null, keys: null, logs: null, selftest: null, master: false });
+    this.#set({ phase: 'probing', attempts: 0, mode: null, config: null, status: null, keys: null, logs: null, selftest: null, attestation: null, master: false });
   }
 
   // -- the hardware ------------------------------------------------------------
@@ -980,6 +981,33 @@ export class Session extends EventTarget {
     const result = await this.hem.selftest();
     await this.refreshStatus().catch(() => {});      // fls_state may have moved
     this.#set({ selftest: result });
+    return result;
+  }
+
+  /**
+   * Ask the module to attest itself and check what it says. Level 1: the token
+   * is signed by the device key and answers this challenge (in the browser).
+   * Level 1 ext: the device certificate carries that key and chains to the
+   * Encedo Root CA (the CA certificates come from the attestation service).
+   * Level 2, when `remote`: the attestation service knows the device and has
+   * not revoked it - the token and the certificate are sent there.
+   * A level that could not be checked says why instead of failing the rest.
+   */
+  async attest({ remote = true } = {}) {
+    const token = await this.token(SIGNIN_SCOPE);     // any valid token will do
+    const { request, state } = await Attest.prepare({ aud: 'encedo-manager' });
+    const jwt = await this.hem.attest(token, request);
+    const local = await Attest.verify(jwt, state);
+    const crt = (await this.hem.getAttestation(token).catch(() => null))?.crt ?? null;
+    const service = new Attest(this.urls.attest);
+    let device;
+    if (!crt) device = { ok: false, reason: 'no_certificate', chain: [] };
+    else if (!local.point) device = { ok: false, reason: 'key', chain: [] };
+    else device = await service.verifyDevice(local.point, crt).catch((e) => ({ ok: false, reason: 'unreachable', chain: [], error: e }));
+    let checked = null;
+    if (remote) checked = await service.validate(jwt, crt ? { crt } : {}).catch((e) => ({ status: 'unreachable', error: e }));
+    const result = { at: Date.now(), jwt, crt, local, device, remote: checked, service: this.urls.attest };
+    this.#set({ attestation: result });
     return result;
   }
 

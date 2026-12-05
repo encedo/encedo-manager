@@ -12,7 +12,6 @@ export function createSettingsView({ session, paint, probeAgain }) {
     open: {},              // which sections are open, across repaints
     drafts: {},            // what each section has typed, until it is saved
     confirmWipe: false,
-    words: '',
 
     hasDrives() { return session.state.model !== 'epa' && !session.state.playground; },
 
@@ -87,6 +86,12 @@ export function createSettingsView({ session, paint, probeAgain }) {
 
     saveOptions() {
       const d = view.draft('options');
+      // an origin typed but not added yet is what was meant to be saved
+      if (String(d.adding ?? '').trim()) {
+        const problem = view.addOrigin(d.adding);
+        if (problem) return view.say('options', 'error', `${d.adding.trim()}: ${problem}`);
+        d.adding = '';
+      }
       const origin = view.originText();
       const c = checkOrigin(origin, { mustAllow: view.mustAllow() });
       if (c.over) return view.say('options', 'error', 'The list of web origins is longer than the 127 characters the module keeps.');
@@ -128,12 +133,7 @@ export function createSettingsView({ session, paint, probeAgain }) {
       return { disk0Gb: Math.max(1, sectorsToGb(c.storage_disk0size)), show: m.show, rw: m.rw, xts: m.xts };
     },
 
-    // -- the 24 words and the wipe -------------------------------------------------------
-    useMaster(words) {
-      return view.run('master', async () => { await session.authorizeMaster(words.trim()); view.words = ''; },
-        'The settings are authorised with the master secret now.');
-    },
-
+    // -- the wipe ----------------------------------------------------------------------
     askWipe() { Object.assign(view, { confirmWipe: true, msg: null }); paint(); },
     cancelWipe() { Object.assign(view, { confirmWipe: false, msg: null }); paint(); },
     wipe(typed) {
@@ -155,7 +155,7 @@ export function createSettingsView({ session, paint, probeAgain }) {
     },
 
     reset() {
-      Object.assign(view, { busy: null, error: null, msg: null, open: {}, drafts: {}, confirmWipe: false, words: '' });
+      Object.assign(view, { busy: null, error: null, msg: null, open: {}, drafts: {}, confirmWipe: false });
     },
   };
   return view;

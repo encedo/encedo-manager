@@ -12,11 +12,13 @@
 //   ?releases=http://localhost:8080/mockpages   where the Manager's own releases are
 //                (DEV-534): honoured for a module on this machine (the mock) only,
 //                never remembered.
+//   ?attest=http://localhost:8080/mockattest   the attestation service, likewise for the mock only
 
 import { RELEASES } from './release.js';
 
 export const DEFAULT_HEM = 'https://my.ence.do';
 export const DEFAULT_BROKER = 'https://api.encedo.com';
+export const DEFAULT_ATTEST = 'https://attest.encedo.com';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
 
@@ -40,10 +42,11 @@ export function resolveConfig(loc = globalThis.location, storage = safeStorage()
   // (manager.playground.ence.do, a laptop) talks to a module it did not come from.
   const servedByModule = sameOrigin(url, loc);
   const releases = (isLoopback(url) && params.get('releases')?.trim()) || RELEASES;
+  const attest = (isLoopback(url) && params.get('attest')?.trim()) || DEFAULT_ATTEST;
   const where = LOCAL_HOSTS.has(loc?.hostname) ? 'dev server' : servedByModule ? 'served by the module' : 'hosted';
   return {
     hem: url, broker: broker.replace(/\/+$/, ''), servedFromDevice: servedFromDevice(loc), service,
-    servedByModule, releases: releases.replace(/\/+$/, ''), where,
+    servedByModule, releases: releases.replace(/\/+$/, ''), attest: attest.replace(/\/+$/, ''), where,
   };
 }
 

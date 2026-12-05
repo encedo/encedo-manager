@@ -36,7 +36,7 @@ export function createSignInView({ session, paint }) {
         await session.signInWithMaster(words);
         local.lost = null;
         location.hash = '#/settings';
-        setTimeout(() => document.getElementById('new-password')?.focus(), 100);
+        setTimeout(() => document.getElementById('s-pw-new')?.focus(), 100);
       } catch (e) { local.lost = { busy: false, error: describeError(e) }; }
       paint();
     },

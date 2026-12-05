@@ -97,7 +97,6 @@ function paint() {
   if (lastPhase === 'signed-in' && phase !== 'signed-in') forgetPageState();
   lastPhase = phase;
 
-  hardware.watch(route.id === 'hardware' && phase === 'signed-in');
   phones.watch(route.id === 'phones' && Boolean(phones.pairing?.qrText));
   watchAsking(asking?.kind === 'phone' && phase === 'signed-in');   // the phone's seconds tick down; a password does not
   watchUpdate((['verify', 'install', 'done'].includes(session.state.update?.step) && phase !== 'probing') || (phase === 'probing' && rebooting(session.state)));

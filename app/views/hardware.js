@@ -1,21 +1,41 @@
-// The hardware page: the health check, the tokens, the reboot, the temperature.
+// The hardware page: the attestation, the health check, the tokens, the reboot.
 
-import { describeError } from '../session.js';
+import { describeError, toPem } from '../session.js';
 
 export function createHardwareView({ session, paint, probeAgain }) {
-  let timer = null;
   const view = {
-    temps: [],                // { at, temp } while the page is open, and only then
+    open: {},                 // which folds are open, across repaints
+    remote: true,             // the attestation is also checked at the attestation service
     busy: null,
     confirmReboot: false,
     error: null,
     notice: null,
 
-    sample() {
-      const temp = session.state.status?.temp;
-      if (temp === undefined) return;
-      view.temps.push({ at: Date.now(), temp: Number(temp) });
-      if (view.temps.length > 180) view.temps.shift();   // half an hour at ten seconds
+    async attest() {
+      Object.assign(view, { busy: 'attest', error: null, notice: null });
+      paint();
+      try {
+        await session.attest({ remote: view.remote });
+      } catch (e) {
+        view.error = describeError(e);
+      }
+      view.busy = null;
+      paint();
+    },
+
+    /** What the attestation brought back, as a file. */
+    download(kind) {
+      const a = session.state.attestation;
+      if (!a) return;
+      const host = session.state.config?.hostname ?? 'module';
+      const [text, name, type] = kind === 'jwt'
+        ? [a.jwt, `${host}-attestation.jwt`, 'application/jwt']
+        : [toPem(a.crt, 'CERTIFICATE'), `${host}-device.crt`, 'application/x-pem-file'];
+      const url = URL.createObjectURL(new Blob([text], { type }));
+      const link = document.createElement('a');
+      Object.assign(link, { href: url, download: name });
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
     },
 
     async runSelftest() {
@@ -41,7 +61,6 @@ export function createHardwareView({ session, paint, probeAgain }) {
       paint();
       try {
         await session.reboot();
-        view.temps = [];
         view.notice = 'The module is rebooting. This page waits for it to answer again.';
         probeAgain();
       } catch (e) {
@@ -57,22 +76,8 @@ export function createHardwareView({ session, paint, probeAgain }) {
       paint();
     },
 
-    /** The module is asked for its temperature only while this page is open. */
-    watch(on) {
-      if (on && !timer) {
-        view.sample();
-        timer = setInterval(() => {
-          session.refreshStatus().then(() => view.sample()).catch(() => {});
-        }, 10_000);
-      } else if (!on && timer) {
-        clearInterval(timer);
-        timer = null;
-      }
-    },
-
     reset() {
-      view.watch(false);
-      Object.assign(view, { temps: [], busy: null, confirmReboot: false, error: null, notice: null });
+      Object.assign(view, { open: {}, remote: true, busy: null, confirmReboot: false, error: null, notice: null });
     },
   };
   return view;
