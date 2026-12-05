@@ -2,7 +2,9 @@
 // `session.state` and re-render on the 'change' event; Node tests drive it
 // against a mock. Every network call goes through hem-sdk-js.
 
-import { HEM, Attest, HemError, verifyLog, verifyLoggerKey, generateMnemonic, jwtParse } from '../sdk/hem-sdk.browser.js';
+import { HEM, Attest, HemError, verifyLog, verifyLoggerKey, generateMnemonic, validateMnemonic, BIP39_WORDS, jwtParse } from '../sdk/hem-sdk.browser.js';
+
+export { BIP39_WORDS, validateMnemonic };   // the sign-in with the 24 words suggests and checks them
 import { isLoopback, DEFAULT_ATTEST } from './config.js';
 import { RELEASES, UI_PUBLISHERS, fetchLatest, checkBundle, managerOffer } from './release.js';
 import { VERSION } from './version.js';
@@ -35,13 +37,15 @@ export class Session extends EventTarget {
       model: null,             // 'ppa' | 'epa', read off the version once the module answers
       playground: false,       // a virtual module of the HEM Playground (see isPlayground)
       attempts: 0,
-      rebootingSince: null,    // when an installed firmware sent the module away
+      rebootingSince: null,    // when an installed firmware or a wipe sent the module away
+      rebootWhy: null,         // 'firmware' | 'wipe': what the splash says it is restarting for
       lastError: null,         // HemError from the last failed probe or action
       version: null,           // getVersion()
       status: null,            // getStatus()
       health: null,            // hemCheckin() answer, when the broker answered
       online: null,            // true: broker reachable; false: air-gapped; null: not tried
       paired: null,            // true when at least one phone is paired; null when unknown
+      pairedCount: null,       // how many, when the module's keychain said (an anonymous search)
       mode: null,              // 'password' | 'phone' once signed in
       config: null,            // getConfig() once signed in
       phones: null,            // listExtAuth() once signed in and online
@@ -137,13 +141,13 @@ export class Session extends EventTarget {
     // The module itself first: a paired phone is a key whose description starts
     // with EXTAID, and an anonymous search finds it when allow_keysearch is on.
     // The broker may remember a pairing from before a reset; the module does not.
-    let paired = null;
-    try { paired = (await this.hem.searchKeys(null, 'EXTAID', { limit: 1 })).list.length > 0; }
+    let paired = null, pairedCount = null;
+    try { pairedCount = (await this.hem.searchKeys(null, 'EXTAID')).list.length; paired = pairedCount > 0; }
     catch (e) { if (!(e instanceof HemError)) throw e; }
     if (paired === null && this.state.online) {
       try { paired = await this.hem.hasExtAuth(); } catch (e) { if (!(e instanceof HemError)) throw e; }
     }
-    this.#set({ paired });
+    this.#set({ paired, pairedCount });
     return paired;
   }
 
@@ -174,7 +178,7 @@ export class Session extends EventTarget {
     } catch (e) {
       // the broker said a phone is paired, then has none to ask: a pairing it remembers from before a reset
       if (e instanceof HemError && /^http_4/.test(e.code ?? '') && /\/notify\//.test(e.message)) {
-        this.#set({ paired: false });
+        this.#set({ paired: false, pairedCount: 0 });
         throw new HemError('No phone to ask', { code: 'no_phone' });
       }
       throw e;
@@ -492,7 +496,7 @@ export class Session extends EventTarget {
   async refreshPhones() {
     if (!this.state.online) return this.state.phones;
     const phones = await this.hem.listExtAuth();
-    this.#set({ phones, paired: phones.length > 0, lastError: null });
+    this.#set({ phones, paired: phones.length > 0, pairedCount: phones.length, lastError: null });
     return phones;
   }
 
@@ -611,7 +615,7 @@ export class Session extends EventTarget {
         // Installing takes a dozen seconds or so before the module drops away (2026-12-04, PPA).
         await this.#waitGone({ signal, maxMs: 60_000 });
         // Then it is away for up to 45 s: the page says it is restarting, not that it does not answer.
-        this.#set({ phase: 'probing', attempts: 0, rebootingSince: Date.now(), status: null, keys: null, logs: null, selftest: null, attestation: null, mode: null, config: null, master: false });
+        this.#set({ phase: 'probing', attempts: 0, rebootingSince: Date.now(), rebootWhy: 'firmware', status: null, keys: null, logs: null, selftest: null, attestation: null, mode: null, config: null, master: false });
       } else {
         await this.hem.installUi(token);
         step({ step: 'done' });
@@ -623,18 +627,26 @@ export class Session extends EventTarget {
     }
   }
 
-  /** Ask for the version until the module stops answering, or `maxMs` passes. */
-  async #waitGone({ signal = null, maxMs = 60_000, intervalMs = 1500 } = {}) {
+  /**
+   * Ask until the module stops answering (true), or `maxMs` passes (false). With
+   * `wiped`, the status is asked instead, and a module already back out of the box
+   * (`inited` in its status) counts as done too (false: it was never seen gone).
+   */
+  async #waitGone({ signal = null, maxMs = 60_000, intervalMs = 1500, wiped = false } = {}) {
     const until = Date.now() + maxMs;
     let misses = 0;
     while (Date.now() < until) {
-      try { await this.hem.getVersion({ timeoutMs: 2000, signal }); misses = 0; }
-      catch (e) {
+      try {
+        if (wiped) { if ('inited' in (await this.hem.getStatus({ timeoutMs: 2000, signal }) ?? {})) return false; }
+        else await this.hem.getVersion({ timeoutMs: 2000, signal });
+        misses = 0;
+      } catch (e) {
         if (e instanceof HemError && e.code === 'aborted' && signal?.aborted) throw e;
-        if (++misses >= 2) return;   // one lost answer is not a reboot; two in a row are
+        if (++misses >= 2) return true;   // one lost answer is not a reboot; two in a row are
       }
       await sleep(intervalMs, signal);
     }
+    return false;
   }
 
   /** Forget a finished or failed update, so the page shows the buttons again. */
@@ -902,7 +914,7 @@ export class Session extends EventTarget {
       try { await this.hem.reboot(result.token); } catch (e) { if (!(e instanceof HemError)) throw e; }
     }
     this.hem.clearKeys();
-    this.#set({ setup: null, phase: 'probing', attempts: 0, status: null, paired: null, lastError: null });
+    this.#set({ setup: null, phase: 'probing', attempts: 0, status: null, paired: null, pairedCount: null, lastError: null });
     return { reboot, hostname: result.hostname };
   }
 
@@ -964,10 +976,14 @@ export class Session extends EventTarget {
    * Wipe the module: keys, drives, configuration, the lot. It comes back as it
    * left the factory, so this session is over the moment the module accepts it.
    */
-  async wipeout() {
+  async wipeout({ signal = null } = {}) {
     await this.hem.setConfig(undefined, { wipeout: true });
     this.hem.clearKeys();
-    this.#set({ phase: 'probing', attempts: 0, mode: null, config: null, status: null, keys: null, logs: null, selftest: null, attestation: null, master: false });
+    // The module answers the request, then wipes and restarts. A probe at once finds
+    // the old one still up and shows the sign-in form; wait until it is gone, or
+    // (a module that restarts too quickly to miss, as on the playground) back out of the box.
+    const gone = await this.#waitGone({ signal, maxMs: 90_000, wiped: true });
+    this.#set({ phase: 'probing', attempts: 0, rebootingSince: gone ? Date.now() : null, rebootWhy: 'wipe', mode: null, config: null, status: null, keys: null, logs: null, selftest: null, attestation: null, master: false });
   }
 
   // -- the hardware ------------------------------------------------------------
@@ -1491,6 +1507,21 @@ const SCOPES = [
   [/^keymgmt:use:/, 'use a key'],
   [/^auth:ext:pair$/, 'pair a phone'],
 ];
+/** A scope's title as the Encedo Authenticator shows it (src-tauri/src/scope.rs): "List the keys". */
+const SCOPE_TITLES = {
+  'system:config': 'Change the configuration', 'system:upgrade': 'Update the software', 'system:shutdown': 'Shut down',
+  'storage:disk': 'Lock the drives', 'logger:get': 'Read the log', 'logger:del': 'Delete the log',
+  'keymgmt:del': 'Delete a key', 'keymgmt:list': 'List the keys', 'keymgmt:search': 'Search the keys',
+  'keymgmt:get': 'Read a public key', 'keymgmt:gen': 'Generate a key', 'keymgmt:upd': 'Update a key',
+  'keymgmt:imp': 'Import a public key', 'keymgmt:ecdh': 'Derive a key', 'keymgmt:derive': 'Derive a key', 'auth:ext:pair': 'Pair a phone',
+};
+export function scopeTitle(scope) {
+  if (SCOPE_TITLES[scope]) return SCOPE_TITLES[scope];
+  if (scope.startsWith('storage:disk')) return 'Unlock a drive';
+  if (scope.startsWith('keymgmt:use:')) return 'Use the key';
+  return 'Unknown request';
+}
+
 export function describeScope(scope) {
   for (const [re, words] of SCOPES) {
     const m = re.exec(scope);

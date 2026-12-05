@@ -1,8 +1,8 @@
 // Hardware: what the module says about itself, what it runs and who vouches for
 // it, and how it answers its own tests.
 
-import { h, pageHead, statusGrid, copyControl } from '../ui.js';
-import { formatUptime, formatDate } from '../session.js';
+import { h, pageHead, statusGrid, copyControl, colgroup } from '../ui.js';
+import { formatUptime, formatDate, scopeTitle } from '../session.js';
 import { fold } from './parts.js';
 
 // What the module runs, by part: the release CID, the key that signed it, the signature.
@@ -158,22 +158,32 @@ function healthCard(session, view) {
       h('p.soft', {}, 'Runs the module’s self-test on demand: a statistical test of the hardware random number generator and a known-answer test of each cryptographic algorithm. The module does not accept other requests while the test runs, which takes a few seconds. Each counter in the result is zero when no fault was found; any other value indicates a fault.'),
       h('div.row', {},
         h('button.button', { type: 'button', disabled: busy || null, onclick: () => view.runSelftest() }, busy ? 'Testing…' : 'Run the health check'))),
-    result ? h('div', {}, statusGrid(healthRows(result))) : null,
-    result?.repo_stats ? repoCard(result.repo_stats) : null);
+    result ? kvTable('Self-test', 'Result', healthRows(result)) : null,
+    result?.repo_stats ? repoTable(result.repo_stats) : null);
+}
+
+/** A two-column table under a card body: what, its value, and the field the module named it by. */
+function kvTable(what, value, rows, note = null) {
+  return h('div', { style: 'border-top: 1px solid var(--rule);' },
+    h('div.table-wrap', {}, h('table.kv', {}, colgroup(['40%', '32%', '28%']),
+      h('thead', {}, h('tr', {}, h('th', {}, what), h('th', {}, value), h('th', {}, 'Field'))),
+      h('tbody', {}, rows.map(([label, v, tone, key]) => h('tr', {},
+        h('td', {}, label),
+        h(tone ? `td.${tone}` : 'td', {}, v),
+        h('td.mono.muted', {}, key ?? '')))))),
+    note ? h('p.status-note', {}, note) : null);
 }
 
 /** What the key repository looks like inside, as the self-test found it. */
-function repoCard(stats) {
-  const busy = Number(stats.invalid ?? 0) !== 0;
-  return h('div', {},
-    statusGrid([
-      ['Keys held', String(stats.total ?? '—')],
-      ['Slots deleted', String(stats.deleted ?? '—')],
-      ['Invalid', String(stats.invalid ?? '—'), busy ? 'risk' : ''],
-      ['Fragmented', String(stats.fragmented ?? '—')],
-      ['Free slots', String(stats.freeslots ?? '—')],
-    ]),
-    h('p.status-note', {}, 'The key repository, counted by the module itself. Deleted and fragmented slots are room a key once took; they are reused as keys come and go. An invalid slot is the one number here that should never move off zero.'));
+function repoTable(stats) {
+  const bad = Number(stats.invalid ?? 0) !== 0;
+  return kvTable('Key repository', 'Count', [
+    ['Keys held', String(stats.total ?? '—'), '', 'total'],
+    ['Slots deleted', String(stats.deleted ?? '—'), '', 'deleted'],
+    ['Invalid', String(stats.invalid ?? '—'), bad ? 'risk' : '', 'invalid'],
+    ['Fragmented', String(stats.fragmented ?? '—'), '', 'fragmented'],
+    ['Free slots', String(stats.freeslots ?? '—'), '', 'freeslots'],
+  ], 'Counted by the module itself. Deleted and fragmented slots are space once used by keys and are reused as keys are added and removed. The invalid count must stay at zero.');
 }
 
 function healthRows(result) {
@@ -181,7 +191,7 @@ function healthRows(result) {
   const rest = Object.keys(result)
     .filter((key) => !HEALTH.some(([k]) => k === key) && typeof result[key] !== 'object')
     .map((key) => [key, key]);
-  return [...named, ...rest].map(([key, label]) => [label, healthValue(key, result[key]), healthTone(key, result[key])]);
+  return [...named, ...rest].map(([key, label]) => [label, healthValue(key, result[key]), healthTone(key, result[key]), key]);
 }
 
 function healthValue(key, value) {
@@ -201,10 +211,11 @@ function tokensCard(session, view) {
   return h('div.card', {},
     h('div.card-head', {}, h('span', {}, 'Cached tokens in this session'), h('span.v', {}, `${tokens.length} token${tokens.length === 1 ? '' : 's'}`)),
     tokens.length
-      ? h('div.table-wrap', {}, h('table', {},
-          h('thead', {}, h('tr', {}, ['Scope', 'Valid for'].map((c) => h('th', {}, c)))),
+      ? h('div.table-wrap', {}, h('table.kv', {}, colgroup(['40%', '32%', '28%']),
+          h('thead', {}, h('tr', {}, ['Operation', 'Scope', 'Valid for'].map((c) => h('th', {}, c)))),
           h('tbody', {}, tokens.map((t) => h('tr', {},
-            h('td.mono', {}, t.scope),
+            h('td', {}, [t.scope].flat().map(scopeTitle).join(' + ')),
+            h('td.mono', {}, [t.scope].flat().join(' ')),
             h('td', {}, t.exp - now > 0 ? `${Math.max(1, Math.round((t.exp - now) / 60))} min` : 'expired'))))))
       : h('div.card-body', {}, h('p.soft', {}, 'None. The next thing you ask for will need your password, or your phone.')),
     h('div.card-body', { style: 'border-top: 1px solid var(--rule);' },

@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
-import { createServer } from './serve.mjs';
+import { createServer, MASTER_WORDS } from './serve.mjs';
 const NEW_PW = 'copper heron winter oath';   // the password section 8 changes to: above the floor
 
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
@@ -449,6 +449,29 @@ if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module i
 await evaluate(`[...document.querySelectorAll('a')].find(a => a.textContent === 'Sign out').click(); true`);
 if (!(await waitFor(`!!document.querySelector('#password')`))) await fail('sign out did not return to the form');
 
+// 9a. the 24 words, typed against the BIP39 list: four letters take a word, a paste fills the rest,
+//     the checksum holds the button until the words add up, and they sign in onto the password
+await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Lost password?').click(); true`);
+if (!(await waitFor(`!!document.querySelector('#master-word')`))) await fail('the 24 words did not open');
+const W = MASTER_WORDS.split(' ');
+const typeWord = (text) => evaluate(`(() => { const i = document.querySelector('#master-word'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+await typeWord(W[0].slice(0, 4));
+if (!(await waitFor(`document.querySelector('.w-head label').textContent === 'Word 2 of 24'`))) await fail('four letters did not take the first word');
+await typeWord('ab');
+if (!(await evaluate(`document.querySelectorAll('.w-sugg .w-s').length === 8 && getComputedStyle(document.querySelector('.w-sugg')).height === '70px'`))) await fail('the suggestions are not eight in a row of fixed height');
+await typeWord([...W.slice(1, 23), W[0]].join(' '));   // the wrong last word: the checksum says so
+if (!(await waitFor(`document.querySelector('.w-verdict')?.textContent.startsWith('The words do not add up') && document.querySelector('.veil button[type="submit"]').disabled`))) await fail('a wrong checksum was let through');
+await evaluate(`document.querySelectorAll('.w-taken button')[23].click(); true`);
+await typeWord(W[23]);
+await evaluate(`(() => { const i = document.querySelector('#master-word'); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
+if (!(await waitFor(`document.querySelector('.w-verdict')?.textContent === 'The 24 words add up.' && !document.querySelector('.veil button[type="submit"]').disabled`))) await fail('the right words did not add up');
+await shot('smoke-words.png');
+await evaluate(`document.querySelector('.veil form').requestSubmit(); true`);
+if (!(await waitFor(`document.body.textContent.includes('Signed in with the 24 words') && document.querySelector('details[data-sec="password"]')?.open`, 15000))) await fail('the 24 words did not sign in onto the password');
+await evaluate(`location.hash = '#/'; true`);
+await evaluate(`[...document.querySelectorAll('a')].find(a => a.textContent === 'Sign out').click(); true`);
+if (!(await waitFor(`!!document.querySelector('#password')`))) await fail('sign out after the 24 words did not return to the form');
+
 // 9b. without the tick, a page that needs a token asks for the password, says
 //     what for, and stops asking once "do not ask again" is answered
 if (await evaluate(`document.querySelector('#remember').checked`)) await fail('signing out should have unticked it');
@@ -585,5 +608,5 @@ if (!(await waitFor(`document.querySelector('#manager-update')?.textContent === 
 
 const bad = logs.filter((l) => /EXCEPTION|error/i.test(l));
 if (bad.length) { console.log('console:', bad.join('\n')); await fail('page logged errors'); }
-console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/unpair/do it anyway on a broker 4xx), hardware (CC mode/software and attestation folded, CIDs, attested/health check/tokens/reboot guard), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/name, policy, self-tests and drives at the foot, to read/wipe guard/password change under the floor), sign-out, phone sign-in with per-scope requests, wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
+console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/unpair/do it anyway on a broker 4xx), hardware (CC mode/software and attestation folded, CIDs, attested/health check/tokens/reboot guard), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/name, policy, self-tests and drives at the foot, to read/wipe guard/password change under the floor), sign-out, the 24 words typed against the list (four letters, paste, checksum), phone sign-in with per-scope requests, wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
 await cleanup();

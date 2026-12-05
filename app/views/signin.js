@@ -1,6 +1,7 @@
 // The sign-in form: the password, the phone, and the address of the module.
 
 import { describeError } from '../session.js';
+import { newWords } from '../pages/words.js';
 
 /** `local` is what the form itself remembers; the page reads it straight off. */
 export function createSignInView({ session, paint }) {
@@ -28,16 +29,16 @@ export function createSignInView({ session, paint }) {
     dismissError() { local.error = null; paint(); },
 
     /** Lost the password: the 24 words sign in, and Settings opens on the new password. */
-    lostPassword() { local.lost = { busy: false, error: null }; local.error = null; paint(); },
+    lostPassword() { local.lost = { busy: false, error: null, words: newWords() }; local.error = null; paint(); },
     closeLost() { local.lost = null; paint(); },
     async signInWithMaster(words) {
-      local.lost = { busy: true, error: null }; paint();
+      local.lost = { ...local.lost, busy: true, error: null }; paint();
       try {
         await session.signInWithMaster(words);
         local.lost = null;
         location.hash = '#/settings';
         setTimeout(() => document.getElementById('s-pw-new')?.focus(), 100);
-      } catch (e) { local.lost = { busy: false, error: describeError(e) }; }
+      } catch (e) { local.lost = { ...local.lost, busy: false, error: describeError(e) }; }
       paint();
     },
 

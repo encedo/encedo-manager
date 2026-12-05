@@ -14,9 +14,11 @@ export function renderOverview(session) {
   const driveText = disks.length
     ? disks.map((d) => `disk${d.index} ${d.state === 'locked' ? 'locked' : d.state === 'rw' ? 'unlocked, read-write' : 'unlocked, read-only'}`).join(' · ')
     : 'no drive reported';
-  // The list is read when the Phones page opens (DEV-535); before that the module said at sign-in whether one is paired.
+  // The list is read when the Phones page opens (DEV-535); before that, what the module's
+  // keychain said before the sign-in (a count), or the broker (paired or not).
   const phones = state.phones ? String(state.phones.length)
-    : state.paired === true ? 'paired' : state.paired === false ? 'none' : state.online ? '—' : 'unknown while offline';
+    : state.pairedCount != null ? String(state.pairedCount)
+    : state.paired === true ? 'paired' : state.paired === false ? '0' : state.online ? '—' : 'unknown while offline';
   const newfws = state.playground ? null : health.newfws;   // a playground module takes no firmware
   const firmware = newfws ? [`${v.fwv}`, h('span.muted', {}, ` · ${newfws} available`)] : v.fwv ?? '?';
 
@@ -35,8 +37,7 @@ export function renderOverview(session) {
     pageHead('Overview', title, ledeParts.join(' ') || null),
     h('div.card', {},
       statusGrid([
-        // an EPA's hwv ends in @<MCU id>: the Hardware page has it, here it is only noise
-        ['Module', `${v.conf ?? String(v.hwv ?? 'HEM').replace(/\s*@\S+$/, '')} · ${hostname}`],
+        ['Module', `${v.conf ?? v.hwv ?? 'HEM'} · ${hostname}`],
         ['Firmware', firmware],
         ['Backend', state.online ? 'reachable · clock in sync' : state.online === false ? 'unreachable · working offline' : 'not checked', state.online ? '' : 'pending'],
         ['Secure drive', driveText, exposed.length ? 'risk' : ''],

@@ -4,6 +4,7 @@ import { h, mark, render, plainHttpBanner, moduleLabel, passwordInput } from '..
 import { versionLabel, PRODUCT } from '../version.js';
 import { describeError } from '../session.js';
 import { veil } from '../shell.js';
+import { wordsEntry } from './words.js';
 
 export function renderSignIn(root, session, view) {
   const { state } = session;
@@ -31,7 +32,7 @@ function splash(session) {
     mark(56),
     h('div.masthead', {}, h('span', {}, h('b', {}, PRODUCT), `  ${versionLabel()}`)),
     h('p.mono.muted', {}, rebooting(state)
-      ? `${host} is restarting into the new firmware · ${Math.floor((Date.now() - state.rebootingSince) / 1000)} s`
+      ? `${host} is restarting ${state.rebootWhy === 'wipe' ? 'after the wipe' : 'into the new firmware'} · ${Math.floor((Date.now() - state.rebootingSince) / 1000)} s`
       : `Connecting to ${host}…`));
 }
 
@@ -118,20 +119,22 @@ function errorModal(message, close) {
       h('div.row', {}, h('button.button', { type: 'button', autofocus: true, onclick: close }, 'OK'))));
 }
 
-/** The 24 words from the proof of personalisation, when the password is lost. */
+/** The 24 words from the proof of personalisation, when the password is lost: typed one at a time. */
 function lostModal(view) {
-  const { busy, error } = view.local.lost;
-  const words = h('textarea', { id: 'master-words', rows: 4, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', required: true, disabled: busy || null });
+  const lost = view.local.lost;
+  const { busy, error } = lost;
+  const go = h('button.button', { type: 'submit', disabled: busy || !lost.words.valid || null }, busy ? 'Signing in…' : 'Sign in');
+  const entry = wordsEntry(lost.words, { disabled: busy, onReady: (ok) => { go.disabled = busy || !ok; } });
   return veil('lost-title',
-    h('form', { onsubmit: (e) => { e.preventDefault(); view.signInWithMaster(words.value); } },
+    h('form', { onsubmit: (e) => { e.preventDefault(); if (lost.words.valid) view.signInWithMaster(lost.words.words.join(' ')); } },
       h('div.card-head', {}, h('span', {}, 'Lost password'), h('span.v', {}, '24 words')),
       h('div.card-body', {},
         h('div.stack-s', {},
           h('h1', { id: 'lost-title' }, 'Sign in with the 24 words.'),
           h('p.soft', { style: 'font-size: 15.5px;' }, 'Type the words from the proof of personalisation, in order. Then set a new password.')),
-        h('div.field', {}, h('label', { for: 'master-words' }, 'The 24 words'), words),
+        entry,
         error ? h('p.error', { role: 'alert' }, error) : null,
         h('div.row', {},
-          h('button.button', { type: 'submit', disabled: busy || null }, busy ? 'Signing in…' : 'Sign in'),
+          go,
           h('button.button.plain', { type: 'button', disabled: busy || null, onclick: () => view.closeLost() }, 'Cancel')))));
 }
