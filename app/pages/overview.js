@@ -14,7 +14,9 @@ export function renderOverview(session) {
   const driveText = disks.length
     ? disks.map((d) => `disk${d.index} ${d.state === 'locked' ? 'locked' : d.state === 'rw' ? 'unlocked, read-write' : 'unlocked, read-only'}`).join(' · ')
     : 'no drive reported';
-  const phones = state.phones ? String(state.phones.length) : state.online ? '—' : 'unknown while offline';
+  // The list is read when the Phones page opens (DEV-535); before that the module said at sign-in whether one is paired.
+  const phones = state.phones ? String(state.phones.length)
+    : state.paired === true ? 'paired' : state.paired === false ? 'none' : state.online ? '—' : 'unknown while offline';
   const newfws = state.playground ? null : health.newfws;   // a playground module takes no firmware
   const firmware = newfws ? [`${v.fwv}`, h('span.muted', {}, ` · ${newfws} available`)] : v.fwv ?? '?';
 
@@ -33,14 +35,14 @@ export function renderOverview(session) {
     pageHead('Overview', title, ledeParts.join(' ') || null),
     h('div.card', {},
       statusGrid([
-        ['Module', `${v.conf ?? v.hwv ?? 'HEM'} · ${hostname}`],
+        // an EPA's hwv ends in @<MCU id>: the Hardware page has it, here it is only noise
+        ['Module', `${v.conf ?? String(v.hwv ?? 'HEM').replace(/\s*@\S+$/, '')} · ${hostname}`],
         ['Firmware', firmware],
         ['Backend', state.online ? 'reachable · clock in sync' : state.online === false ? 'unreachable · working offline' : 'not checked', state.online ? '' : 'pending'],
         ['Secure drive', driveText, exposed.length ? 'risk' : ''],
-        ['Paired phones', phones, state.phones ? '' : 'pending'],
+        ['Paired phones', phones, state.phones || state.paired != null ? '' : 'pending'],
         ['Uptime', formatUptime(s.uptime) ?? '—'],
-      ]),
-      h('p.status-note', {}, 'Sealed means inside the module: keys, locked drives, verified logs. Exposed means handed to the host, where anything running there can read it. This page uses no other colours for state.')),
+      ])),
     needs.length ? h('div.card', {},
       h('div.card-head', {}, h('span', {}, 'Needs you'), h('span.v', {}, String(needs.length))),
       h('div', {}, needs.map(([t, d, action, link, kind], i) =>
