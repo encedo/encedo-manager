@@ -124,7 +124,7 @@ function lostModal(view) {
   const lost = view.local.lost;
   const { busy, error } = lost;
   const go = h('button.button', { type: 'submit', disabled: busy || !lost.words.valid || null }, busy ? 'Signing in…' : 'Sign in');
-  const entry = wordsEntry(lost.words, { disabled: busy, onReady: (ok) => { go.disabled = busy || !ok; } });
+  const { entry, taken } = wordsEntry(lost.words, { disabled: busy, onReady: (ok) => { go.disabled = busy || !ok; } });
   return veil('lost-title',
     h('form', { onsubmit: (e) => { e.preventDefault(); if (lost.words.valid) view.signInWithMaster(lost.words.words.join(' ')); } },
       h('div.card-head', {}, h('span', {}, 'Lost password'), h('span.v', {}, '24 words')),
@@ -136,5 +136,6 @@ function lostModal(view) {
         error ? h('p.error', { role: 'alert' }, error) : null,
         h('div.row', {},
           go,
-          h('button.button.plain', { type: 'button', disabled: busy || null, onclick: () => view.closeLost() }, 'Cancel')))));
+          h('button.button.plain', { type: 'button', disabled: busy || null, onclick: () => view.closeLost() }, 'Cancel')),
+        taken)));
 }

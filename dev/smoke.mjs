@@ -458,7 +458,7 @@ const typeWord = (text) => evaluate(`(() => { const i = document.querySelector('
 await typeWord(W[0].slice(0, 4));
 if (!(await waitFor(`document.querySelector('.w-head label').textContent === 'Word 2 of 24'`))) await fail('four letters did not take the first word');
 await typeWord('ab');
-if (!(await evaluate(`document.querySelectorAll('.w-sugg .w-s').length === 8 && getComputedStyle(document.querySelector('.w-sugg')).height === '70px'`))) await fail('the suggestions are not eight in a row of fixed height');
+if (!(await evaluate(`document.querySelectorAll('.w-sugg .w-s').length === 8 && getComputedStyle(document.querySelector('.w-row')).height === '34px'`))) await fail('the suggestions are not eight in a row of fixed height');
 await typeWord([...W.slice(1, 23), W[0]].join(' '));   // the wrong last word: the checksum says so
 if (!(await waitFor(`document.querySelector('.w-verdict')?.textContent.startsWith('The words do not add up') && document.querySelector('.veil button[type="submit"]').disabled`))) await fail('a wrong checksum was let through');
 await evaluate(`document.querySelectorAll('.w-taken button')[23].click(); true`);

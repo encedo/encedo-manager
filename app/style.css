@@ -433,24 +433,24 @@ details.advanced.danger { border-color: var(--exposed-line); }
 .field input.w-input { font: 17px var(--mono); height: 48px; }
 .field input.w-input:focus { outline: none; border-color: var(--sealed); box-shadow: 0 0 0 3px var(--sealed-soft); }
 .field input.w-input:disabled { background: var(--sunken); }
-/* the suggestions keep their room: two rows, whether there are none or eight, so nothing below them moves */
-.w-sugg { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; height: 70px; overflow: hidden; }
+/* one row of fixed height, whether it holds no suggestion, eight, or the verdict: nothing below it moves */
+.w-row { height: 34px; overflow: hidden; }
+.w-sugg { display: flex; flex-wrap: wrap; gap: 6px; }
 .w-s { font: 13.5px var(--mono); height: 30px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); color: var(--ink-soft); cursor: pointer; }
 .w-s b { color: var(--ink); font-weight: 650; }
 .w-s.first { border-color: var(--sealed-line); background: var(--sealed-soft); color: var(--sealed); }
 .w-none { font-size: 13px; color: var(--exposed); }
-.w-more { font: 12px var(--mono); color: var(--muted); align-self: center; }
-.w-taken { display: flex; flex-wrap: wrap; gap: 2px 10px; font: 13.5px var(--mono); color: var(--ink-soft); min-height: 20px; }
+.w-below { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.w-below .linkish { flex: none; white-space: nowrap; }
+.w-taken { display: flex; flex-wrap: wrap; gap: 2px 10px; font: 13.5px var(--mono); color: var(--ink-soft); }
 .w-taken button { all: unset; cursor: pointer; padding: 1px 2px; border-radius: 3px; }
 .w-taken button:hover { background: var(--sunken); color: var(--ink); }
 .w-taken button i { font-style: normal; font-size: 10.5px; color: var(--muted); margin-right: 5px; }
 .w-taken button.now { background: var(--sealed-soft); color: var(--sealed); }
 .w-taken button.bad { color: var(--exposed); text-decoration: underline wavy; }
 .w-taken.masked button:not(.now) span { filter: blur(5px); }
-.w-empty { font-size: 13px; color: var(--muted); }
-.w-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
-.w-keys { font-size: 12.5px; color: var(--muted); }
 .w-verdict { font-size: 14px; border-radius: 5px; }
+.w-verdict { margin: 0; height: 34px; line-height: 34px; padding: 0 12px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w-verdict:empty { display: none; }
 .w-verdict.ok { background: var(--sealed-soft); color: var(--sealed); padding: 10px 14px; }
 .w-verdict.no { background: var(--exposed-soft); color: var(--exposed); padding: 10px 14px; }
@@ -458,3 +458,5 @@ table.kv td.risk { color: var(--exposed); }
 table.kv td.mono { font-size: 12.5px; }
 table.kv { table-layout: fixed; }
 table.kv td { vertical-align: baseline; overflow-wrap: anywhere; }
+/* the 24 words: the dialog stands from the top, so the words added under its buttons do not move them */
+.veil:has(.w-entry) { align-items: flex-start; padding-top: max(24px, 8vh); overflow-y: auto; }

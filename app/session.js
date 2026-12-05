@@ -622,8 +622,8 @@ export class Session extends EventTarget {
       }
       return this.state.update;
     } catch (e) {
-      step({ step: 'failed', error: e });
-      throw e;
+      step({ step: 'failed', error: updateError(e, kind, this.state.update?.step) });
+      throw this.state.update.error;
     }
   }
 
@@ -1556,6 +1556,26 @@ export function formatUptime(seconds) {
 }
 
 /** What to tell a person about a failure. */
+/**
+ * What a refused update means, in place of the bare HTTP status: the module says
+ * only 406 when the check of an uploaded image fails (a bad signature, a wrong
+ * format, an image for another model), 400 / 413 when the upload itself is refused.
+ */
+function updateError(e, kind, step) {
+  if (!(e instanceof HemError)) return e;
+  const what = kind === 'firmware' ? 'firmware' : 'Manager release';
+  const kept = 'Nothing was installed: the module keeps running what it has.';
+  const say = (message, code) => new HemError(message, { code, status: e.status });
+  if (step === 'verify' && e.code === 'http_406') {
+    return say(kind === 'firmware'
+      ? `The module refused this file. It is not a ${what} image signed by Encedo for this module (a PPA takes PPA firmware only). ${kept}`
+      : `The module refused this file. It is not a ${what} signed by Encedo. ${kept}`, 'update_refused');
+  }
+  if (step === 'upload' && e.code === 'http_413') return say(`The file is too large to be a ${what}. ${kept}`, 'update_refused');
+  if (step === 'upload' && e.code === 'http_400') return say(`The module did not take the file as a ${what}. ${kept}`, 'update_refused');
+  return e;
+}
+
 export function describeError(e) {
   if (!(e instanceof HemError)) return e?.message ?? String(e);
   switch (e.code) {
@@ -1574,6 +1594,7 @@ export function describeError(e) {
     case 'broker_refused': return e.message;
     case 'init_failed': return 'The module did not accept the personalisation.';
     case 'update_busy': return 'Another update is in progress.';
+    case 'update_refused': return e.message;
     case 'nothing_newer': return 'There is nothing newer to install.';
     case 'release_site': return `The Manager's release site did not hand over the release: ${e.message}.`;   // DEV-534
     case 'bundle_refused': return `The release was not sent to the module: ${e.message}.`;

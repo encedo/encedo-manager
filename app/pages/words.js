@@ -11,7 +11,11 @@ const SET = new Set(BIP39_WORDS);
 const SHOWN = 8;          // suggestions at most; the row has room for them and does not move
 export const newWords = () => ({ words: Array(24).fill(null), bad: [], cur: 0, typed: '', hl: 0, masked: false, valid: null });
 
-/** `st` from newWords(); `onReady(ok)` is told when the checksum is known (24 words) or not (fewer). */
+/**
+ * `st` from newWords(); `onReady(ok)` is told when the checksum is known (24 words) or not (fewer).
+ * Returns `entry` (progress, field, one row for the suggestions or the verdict) and `taken`
+ * (the words so far), which goes under the buttons: growing there, it moves nothing.
+ */
 export function wordsEntry(st, { disabled = false, onReady = () => {} } = {}) {
   const ticks = h('div.w-ticks', { 'aria-hidden': 'true' });
   const label = h('label', { for: 'master-word' });
@@ -20,11 +24,10 @@ export function wordsEntry(st, { disabled = false, onReady = () => {} } = {}) {
   const sugg = h('div.w-sugg', { 'aria-live': 'polite' });
   const taken = h('div.w-taken', { 'aria-label': 'The words so far' });
   const verdict = h('p.w-verdict', { role: 'status' });
+  const row = h('div.w-row', {}, sugg, verdict);   // one row: the suggestions while typing, the verdict once all 24 are in
   const mask = h('button.linkish', { type: 'button', 'aria-pressed': String(st.masked), onclick: () => { st.masked = !st.masked; draw(); } });
-  const box = h('div.w-entry.field', {},
-    h('div.w-head', {}, label, left), ticks, input, sugg, taken,
-    h('div.w-foot', {}, h('span.w-keys', {}, 'Enter, Tab or Space takes the highlighted word · ↓ ↑ move it · Backspace on an empty field goes back'), mask),
-    verdict);
+  const box = h('div.w-entry.field', {}, h('div.w-head', {}, label, left), ticks, input, row);
+  const below = h('div.w-below', {}, taken, mask);
 
   const matches = (v) => (v ? BIP39_WORDS.filter((w) => w.startsWith(v)) : []);
   const nextEmpty = (from) => { for (let i = 0; i < 24; i++) { const j = (from + i) % 24; if (!st.words[j]) return j; } return 24; };
@@ -39,7 +42,6 @@ export function wordsEntry(st, { disabled = false, onReady = () => {} } = {}) {
     m.slice(0, SHOWN).forEach((w, i) => sugg.append(h(i === st.hl ? 'button.w-s.first' : 'button.w-s', {
       type: 'button', tabindex: '-1', onmousedown: (e) => { e.preventDefault(); take(w); },
     }, h('b', {}, w.slice(0, v.length)), w.slice(v.length))));
-    if (m.length > SHOWN) sugg.append(h('span.w-more', {}, `+${m.length - SHOWN}`));
   }
 
   async function draw() {
@@ -52,8 +54,9 @@ export function wordsEntry(st, { disabled = false, onReady = () => {} } = {}) {
     taken.replaceChildren(...(filled
       ? st.words.map((w, i) => (w ? h(`button${i === st.cur ? '.now' : ''}${st.bad.includes(i) ? '.bad' : ''}`, { type: 'button', disabled: disabled || null, onclick: () => open(i) },
         h('i', {}, String(i + 1)), h('span', {}, w)) : null)).filter(Boolean)
-      : [h('span.w-empty', {}, 'The words you take appear here; a click on one changes it.')]));
+      : []));
     taken.classList.toggle('masked', st.masked);
+    mask.hidden = !filled;
     mask.textContent = st.masked ? 'Show the words' : 'Hide the words';
     mask.setAttribute('aria-pressed', String(st.masked));
     drawSugg();
@@ -63,7 +66,7 @@ export function wordsEntry(st, { disabled = false, onReady = () => {} } = {}) {
     const ok = await validateMnemonic(st.words.join(' '));
     st.valid = ok;
     verdict.className = `w-verdict ${ok ? 'ok' : 'no'}`;
-    verdict.textContent = ok ? 'The 24 words add up.' : 'The words do not add up: one of them is wrong or out of order. Check them against the printout; nothing was sent to the module.';
+    verdict.textContent = ok ? 'The 24 words add up.' : 'The words do not add up: one is wrong or out of order.';
     onReady(ok);
   }
 
@@ -105,5 +108,5 @@ export function wordsEntry(st, { disabled = false, onReady = () => {} } = {}) {
   });
 
   draw();
-  return box;
+  return { entry: box, taken: below };
 }

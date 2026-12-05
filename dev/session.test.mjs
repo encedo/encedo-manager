@@ -1365,7 +1365,9 @@ test('a firmware file goes in without the backend, and one the module does not t
     await assert.rejects(s.updateFirmware({ version: 'v9' }), (e) => e.code === 'broker_error', 'nothing to download from');
 
     const bad = new Uint8Array(4096).fill(0x11); bad[0] = 0xff;
-    await assert.rejects(s.updateFirmware({ bytes: bad, pollInterval: 5 }), (e) => e.code === 'http_406');
+    // the module says only 406; the Manager says what that means
+    await assert.rejects(s.updateFirmware({ bytes: bad, pollInterval: 5 }), (e) => e.code === 'update_refused' && e.status === 406);
+    assert.match(describeError(s.state.update.error), /^The module refused this file\. It is not a firmware image signed by Encedo for this module .* Nothing was installed/);
     assert.equal(s.state.update.step, 'failed');
     assert.equal(s.state.update.source, 'file');
     assert.ok(s.state.update.error);
