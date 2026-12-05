@@ -31,7 +31,8 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
         nameMode: session.state.model === 'epa' ? 'ence' : 'list', prefix: 'my', own: '', domain: '', ip: DEFAULT_IP,
         disk0Gb: Math.max(1, Math.min(totalGb - 1, Math.round(totalGb / 4) || 1)),
         show: true, rw: true, xts: false,
-        trusted_ts: true, trusted_backend: true, allow_keysearch: true,
+        trusted_ts: true, trusted_backend: true, allow_keysearch: true, dnsd: false,
+        cc_mode: 0,              // every self-test on: CC mode
         policy: ['pubkey_in_search', 'pubkey_in_list'],
         origins: [...(session.state.playground ? PLAYGROUND_ORIGINS : DEFAULT_ORIGINS)],   // what the owner keeps on the list; this page and the module's name go in front when it does not let them in
       };
@@ -200,6 +201,7 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
         storage_disk0size: gbToSectors(f.disk0Gb),
         storage_mode: storageMode({ show: f.show, rw: f.rw, xts: f.xts }),
         trusted_ts: f.trusted_ts, trusted_backend: f.trusted_backend, allow_keysearch: f.allow_keysearch,
+        dnsd: view.hasDrives() && Boolean(f.dnsd), cc_mode: f.cc_mode ?? 0,
         policy: f.policy ?? [],
         origin: view.origin().trim(),
       };
@@ -261,9 +263,9 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
         hardware: version?.hwv, firmware: version?.fwv,
         certificate: r.ownDomain ? (r.tls ? 'own, imported' : 'own, to be imported') : playground ? 'the playground’s' : r.tls ? 'issued by Encedo' : 'none yet',
         usb: model === 'epa' || playground ? null : f.ip, technical: model === 'epa' ? session.currentName() : null,
-        options: [['Time from Encedo', f.trusted_ts], ['Remote management', f.trusted_backend], ['Key search, no token', f.allow_keysearch]],
+        options: [['Time from Encedo', f.trusted_ts], ['Remote management', f.trusted_backend], ['Key search, no token', f.allow_keysearch], ...(view.hasDrives() ? [['DNS on USB', f.dnsd]] : [])],
         origin: f.origin,
-        policy: POLICIES.map(([k, label]) => [label, (f.policy ?? []).includes(k)]),
+        policy: [...POLICIES.map(([k, label]) => [label, (f.policy ?? []).includes(k)]), ['CC mode, all self-tests', !(f.cc_mode ?? 0)]],
         disks, words: r.words, version: VERSION,
       });
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));

@@ -2,11 +2,12 @@
 // took it through — who it belongs to, a password, a name under ence.do, how
 // its drives are laid out, what it takes on faith — then the 24 words on paper.
 
-import { h, svg, mark, render, field, copyControl, plainHttpBanner, moduleLabel, toggle, helpButton, passwordInput, strengthMeter, sameAs } from '../ui.js';
+import { h, svg, mark, render, field, copyControl, plainHttpBanner, moduleLabel, passwordInput, strengthMeter, sameAs } from '../ui.js';
 import { versionLabel, PRODUCT } from '../version.js';
-import { describeError, sectorsToGb, parseStorage, formatBytes, POLICIES, isOwnDomain, isEmail, ipProblem, ORIGIN_MAX } from '../session.js';
+import { describeError, sectorsToGb, parseStorage, formatBytes, POLICIES, isOwnDomain, isEmail, ipProblem } from '../session.js';
 import { assessPassword } from '../passmeter.js';
 import { progressBody } from './software.js';
+import { HELP, LOCK, CC_TESTS, ccSummary, q, labelled, onSum, fold, laterTag, onceTag, switchRow, drivesEditor, drivesSummary, originEditor } from './parts.js';
 
 /** What the module is doing, in the order it does it, for the progress list. */
 const STEPS = [
@@ -112,26 +113,6 @@ const step = (n, lead, rest) => h('div.step', {}, h('span.step-n', {}, n), h('p'
 
 // -- the form: four short steps -------------------------------------------------------------
 
-/** What a (?) opens: a name, a few sentences, whether it can change later, the field it sets. */
-const HELP = {
-  password: ['Password', 'It makes the everyday key here, in this browser. The module sees a signed challenge, never the password. Someone who records a sign-in can try passwords against it offline, so it has to be long: three uncommon words, or twelve characters with capitals, a digit and a symbol. A password off a breach list is refused, however it is dressed up.', 'later', 'cfg.userkey'],
-  email: ['E-mail', 'Kept on the module. With the backend it confirms a name under ence.do and lets Encedo reach you about this module.', 'later', 'cfg.email'],
-  name: ['Name', 'The module answers to this name over https. Under ence.do, api.encedo.com does the rest: it points the name at the module (a PPA’s USB address, an EPA’s technical name under cloud.ence.do) and issues the certificate. Names on the broker’s list are ready; a name of your own is checked for being free first.', 'later', 'cfg.hostname · gen_csr · broker domain/register'],
-  domain: ['A domain outside ence.do', 'For those who run their own DNS and certificate authority. You add one record to your DNS; the module makes a key and a certificate request (CSR), you have it signed and import the certificate. Until then the module answers with a certificate browsers do not trust.', 'later', 'cfg.hostname · gen_csr · system/config tls.crt'],
-  ip: ['Address on the USB network', 'The module’s own address. With a name of your own, change it when it collides with one of your networks; a prefix length may follow, as in 10.7.0.1/24.', 'later', 'cfg.ip'],
-  trusted_ts: ['Time from Encedo', 'The module has no clock after a power-up. With this on, it takes the time from api.encedo.com at check-in.', 'later', 'cfg.trusted_ts'],
-  trusted_backend: ['Remote management', 'Lets the backend carry instructions to this module, such as reporting it stolen or a remote wipe. Nothing goes through unless you ask for it.', 'later', 'cfg.trusted_backend'],
-  allow_keysearch: ['Key search without a token', 'An application can look a key up by its description before it signs in.', 'later', 'cfg.allow_keysearch'],
-  raw_ecdh_enabled: ['Raw ECDH', 'ECDH may hand back the raw shared secret, not only a key derived from it inside the module. Some protocols need it; the secret then leaves the module.', 'once', 'cfg.policy · raw_ecdh_enabled'],
-  pubkey_in_search: ['Public keys in a search', 'A key search may return the public half of each key it finds.', 'once', 'cfg.policy · pubkey_in_search'],
-  pubkey_in_list: ['Public keys in the list', 'The key list may carry the public half of every key.', 'once', 'cfg.policy · pubkey_in_list'],
-  drives: ['Drives', 'The card in the module is split once: a regular disk the computer sees, and a secure drive that opens only after you sign in. A different split later means wiping the module.', 'once', 'cfg.storage_disk0size · cfg.storage_mode'],
-  split: ['Split of the card', 'How the card is shared between the regular disk and the secure drive. A quarter for the regular disk suits most people.', 'once', 'cfg.storage_disk0size'],
-  show: ['Show the regular disk', 'On: the computer sees the regular disk as soon as the module is plugged in, like a USB stick. Off: it stays hidden.', 'once', 'cfg.storage_mode'],
-  rw: ['Regular disk writable', 'Off: the computer can read the regular disk but not change it, for tools and papers that must stay as they are.', 'once', 'cfg.storage_mode'],
-  xts: ['Secure drive cipher', 'How the secure drive is encrypted. CTR is the faster on this card; XTS is the common choice for disks. Either keeps the data unreadable without the module.', 'once', 'cfg.storage_mode'],
-  origin: ['Allowed web origins', 'Which web pages may talk to the module from a browser (CORS). A host, host:port, or *.domain for one level of subdomain. Other pages get 412. The module keeps 127 characters.', 'later', 'cfg.origin'],
-};
 const PAGE_NAMES = { you: 'You', name: 'Name', settings: 'Settings', check: 'Check' };
 const TITLES = {
   you: ['Who it belongs to', 'The password stays in this browser.'],
@@ -139,7 +120,6 @@ const TITLES = {
   settings: ['Settings', 'The usual settings are chosen already. Open a section only to change it.'],
   check: ['Check and personalise', 'Next, the module makes its keys and you write down 24 words.'],
 };
-const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1.5"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>';
 
 function form(session, view) {
   const page = view.current;
@@ -167,13 +147,6 @@ function form(session, view) {
   refresh();
   return h('div.setup', {}, card);
 }
-
-const helpBody = ([name, text, when, api]) => [
-  h('h3', {}, name), h('p.soft', {}, text),
-  h('div.row', {}, h(`span.tag${when === 'once' ? '.once' : ''}`, {}, when === 'once' ? 'set once' : 'change later in Settings')),
-  h('span.mono.muted', { style: 'font-size: 11.5px;' }, api)];
-const q = (key) => helpButton(() => helpBody(HELP[key]), `What is “${HELP[key][0]}”?`);
-const labelled = (text, key) => h('span.label-q', {}, text, q(key));
 
 function youStep(session, view, refresh) {
   const f = view.form;
@@ -295,104 +268,50 @@ function ownName(session, view, refresh) {
     view.epa ? h('span.locked', {}, `technical name ${session.currentName()} · read from the address this Manager uses`) : null);
 }
 
-/** "all on", "Raw ECDH off", ... — what a folded section holds, in its summary. */
-const onSum = (pairs) => {
-  const off = pairs.filter(([, on]) => !on).map(([name]) => name);
-  return off.length === 0 ? 'all on' : off.length === pairs.length ? 'all off' : `${off.join(', ')} off`;
-};
-
-function fold(view, key, title, tag, sum, inside) {
-  return h('details.advanced', { open: view.open[key] || null, ontoggle: (e) => { view.open[key] = e.target.open; } },
-    h('summary', {}, h('span.row', { style: 'gap: 8px;' }, title, tag), sum), h('div.advanced-in', {}, inside));
-}
-const laterTag = () => h('span.tag', {}, 'change later');
-const onceTag = () => h('span.tag.once', {}, 'set once');
-
 function settingsStep(session, view, refresh) {
   const f = view.form;
   const policy = new Set(f.policy ?? []);
-  const optSum = h('span.sum'), polSum = h('span.sum');
+  const optSum = h('span.sum'), polSum = h('span.sum'), dnsSum = h('span.sum'), ccSum = h('span.sum');
   const showSums = () => {
     optSum.textContent = onSum(['trusted_ts', 'trusted_backend', 'allow_keysearch'].map((k) => [HELP[k][0], f[k]]));
     polSum.textContent = onSum(POLICIES.map(([k]) => [HELP[k][0], policy.has(k)]));
+    dnsSum.textContent = `DNS ${f.dnsd ? 'on' : 'off'}`;
+    ccSum.textContent = ccSummary(f.cc_mode);
   };
-  const row = (key, on, set) => h('div.switch-row', {}, h('span.name', {}, HELP[key][0]), q(key), toggle(on, { label: HELP[key][0], onchange: (v) => { set(v); showSums(); } }));
+  const row = (key, on, set) => switchRow(key, on, (v) => { set(v); showSums(); });
   showSums();
   return h('div.stack-s', {},
-    fold(view, 'options', 'Options', laterTag(), optSum,
+    fold(view.open, 'options', 'Options', laterTag(), optSum,
       h('div.switch-group', {}, ['trusted_ts', 'trusted_backend', 'allow_keysearch'].map((k) => row(k, f[k], (v) => { f[k] = v; })))),
-    fold(view, 'policy', 'Key policy', onceTag(), polSum,
+    view.hasDrives() ? fold(view.open, 'usb', 'USB network', laterTag(), dnsSum,
+      h('div.switch-group', {}, row('dnsd', f.dnsd, (v) => { f.dnsd = v; }))) : null,
+    fold(view.open, 'policy', 'Key policy', onceTag(), polSum,
       h('div.switch-group', {}, POLICIES.map(([k]) => row(k, policy.has(k), (v) => { if (v) policy.add(k); else policy.delete(k); f.policy = [...policy]; })))),
+    fold(view.open, 'cc', labelled('Self-tests', 'cc'), onceTag(), ccSum, [
+      h('p.soft', { style: 'font-size: 14px;' }, 'All four on is CC mode. A test turned off stays off: it is set once.'),
+      h('div.switch-group', {}, CC_TESTS.map(([k, bit]) => row(k, !(f.cc_mode & bit), (v) => { f.cc_mode = v ? f.cc_mode & ~bit : f.cc_mode | bit; })))]),
     view.hasDrives() ? drives(session, view) : null,
     originBlock(view, refresh));
 }
 
-/** The split of the card as a bar: rust is what the computer sees, green what stays sealed. */
+/** The split of the card, chosen once. */
 function drives(session, view) {
   const f = view.form;
-  const disks = parseStorage(session.state.status);
-  const totalSectors = disks.reduce((sum, d) => sum + d.bytes / 512, 0);
-  const total = Math.max(2, sectorsToGb(totalSectors));
-  const reg = h('div.reg'), sec = h('div.sec'), sum = h('span.sum');
-  const range = h('input', { type: 'range', min: '1', max: String(total - 1), step: '1', value: String(f.disk0Gb), 'aria-label': 'Regular disk in GB' });
-  const presets = [['¼', 0.25], ['½', 0.5], ['¾', 0.75]].map(([t, x]) => {
-    const gb = Math.min(total - 1, Math.max(1, Math.round(total * x)));
-    return h('button.preset', { type: 'button', 'data-gb': gb, onclick: () => { range.value = String(gb); set(gb); } }, `${t} regular`);
-  });
-  const set = (gb) => {
-    f.disk0Gb = gb;
-    reg.style.width = `${(gb / total) * 100}%`;
-    reg.textContent = `regular ${gb} GB`;
-    sec.textContent = `secure ${total - gb} GB`;
-    sum.textContent = `${gb} / ${total - gb} GB · ${f.xts ? 'XTS' : 'CTR'}`;
-    range.setAttribute('aria-valuetext', `${gb} GB regular, ${total - gb} GB secure`);
-    for (const p of presets) p.setAttribute('aria-pressed', String(Number(p.dataset.gb) === gb));
-  };
-  range.addEventListener('input', () => set(Number(range.value)));
-  const rw = toggle(f.rw && f.show, { label: 'Regular disk writable', disabled: !f.show, onchange: (v) => { f.rw = v; } });
-  const show = toggle(f.show, { label: 'Show the regular disk', onchange: (v) => { f.show = v; if (!v) { f.rw = false; rw.setAttribute('aria-checked', 'false'); } rw.disabled = !v; } });
-  const cipher = h('span.seg', {}, [['CTR', false], ['XTS', true]].map(([t, x]) =>
-    h('button', { type: 'button', 'aria-pressed': String(f.xts === x), onclick: (e) => { f.xts = x; for (const b of e.target.parentElement.children) b.setAttribute('aria-pressed', String(b === e.target)); set(f.disk0Gb); } }, t)));
-  set(f.disk0Gb);
-  return fold(view, 'drives', labelled('Drives', 'drives'), onceTag(), sum, [
-    h('div.split', {},
-      h('span.field-label', {}, labelled(`Split of the ${total} GB card`, 'split')),
-      h('div.split-bar', { 'aria-hidden': 'true' }, reg, sec),
-      range,
-      h('div.split-ticks', {}, h('span', {}, '1 GB'), h('span', {}, `${total - 1} GB`)),
-      h('div.row', { style: 'gap: 6px;' }, presets)),
-    h('div.switch-group', {},
-      h('div.switch-row', {}, h('span.name', {}, 'Show the regular disk when plugged in'), q('show'), show),
-      h('div.switch-row', {}, h('span.name', {}, 'Regular disk writable'), q('rw'), rw),
-      h('div.switch-row', {}, h('span.name', {}, 'Secure drive cipher'), q('xts'), cipher))]);
+  const total = Math.max(2, sectorsToGb(parseStorage(session.state.status).reduce((sum, d) => sum + d.bytes / 512, 0)));
+  const sum = h('span.sum');
+  const inside = drivesEditor(f, total, { onchange: () => { sum.textContent = drivesSummary(f, total); } });
+  return fold(view.open, 'drives', labelled('Drives', 'drives'), onceTag(), sum, inside);
 }
 
 /** The CORS list as chips: what this page and the module's name need is fixed in front, the rest removable. */
 function originBlock(view, refresh) {
   const f = view.form;
   const sum = h('span.sum');
-  const chips = h('div.chips', {});
-  const count = h('span.count');
-  const err = h('span.say.bad', { 'aria-live': 'polite' });
-  const draw = () => {
-    chips.replaceChildren(
-      ...view.fixedOrigins().map((o) => h('span.chip.fixed', { title: 'Added because the list would shut it out: the Manager there could not reach the module' }, o, svg(LOCK))),
-      ...f.origins.map((o, i) => h('span.chip', {}, o, h('button', { type: 'button', 'aria-label': `Remove ${o}`, onclick: () => { view.removeOrigin(i); draw(); } }, '×'))));
-    const n = view.origin().length;
-    count.textContent = `${n} / ${ORIGIN_MAX}`;
-    count.classList.toggle('over', n > ORIGIN_MAX);
-    sum.textContent = `${view.fixedOrigins().length + f.origins.length} entries`;
-    refresh();
-  };
-  const input = h('input', { type: 'text', placeholder: 'app.example.com or *.example.com', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Add a web origin' });
-  const add = () => { const problem = view.addOrigin(input.value); err.textContent = problem ?? ''; if (!problem) { input.value = ''; draw(); } input.focus(); };
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
-  input.addEventListener('input', () => { err.textContent = ''; });
-  draw();
-  return fold(view, 'origin', labelled('Allowed web origins', 'origin'), null, sum, [
-    chips,
-    h('div.origin-add', {}, input, h('button.button.small.plain', { type: 'button', onclick: add }, 'Add')),
-    h('div.row', { style: 'justify-content: space-between;' }, err, count)]);
+  const inside = originEditor({
+    fixed: () => view.fixedOrigins(), list: f.origins, add: (raw) => view.addOrigin(raw), remove: (i) => view.removeOrigin(i), text: () => view.origin(),
+    onchange: () => { sum.textContent = `${view.fixedOrigins().length + f.origins.length} entries`; refresh(); },
+  });
+  return fold(view.open, 'origin', labelled('Allowed web origins', 'origin'), null, sum, inside);
 }
 
 function checkStep(session, view) {
@@ -417,8 +336,9 @@ function checkStep(session, view) {
   return h('div', {},
     section('You', 'you', [['Name', f.user.trim()], ['E-mail', f.email.trim() || h('span.muted', {}, 'none')], ['Password', '••••••••••']]),
     session.state.playground ? null : section('Name', 'name', nameRows),
-    section('Changeable options', 'settings', [['Time from Encedo', yes(f.trusted_ts)], ['Remote management', yes(f.trusted_backend)], ['Key search, no token', yes(f.allow_keysearch)], ['Web origins', h('span.mono', {}, view.origin())]]),
-    section('Permanent', 'settings', [['Key policy', pol], ...disk], h('span.tag.once', {}, 'cannot change later')));
+    section('Changeable options', 'settings', [['Time from Encedo', yes(f.trusted_ts)], ['Remote management', yes(f.trusted_backend)], ['Key search, no token', yes(f.allow_keysearch)],
+      ...(view.hasDrives() ? [['DNS on USB', yes(f.dnsd)]] : []), ['Web origins', h('span.mono', {}, view.origin())]]),
+    section('Permanent', 'settings', [['Key policy', pol], ['Self-tests', ccSummary(f.cc_mode)], ...disk], h('span.tag.once', {}, 'cannot change later')));
 }
 
 // -- working ----------------------------------------------------------------------------

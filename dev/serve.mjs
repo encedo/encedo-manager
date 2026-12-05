@@ -236,8 +236,16 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       allow_keysearch: true,     // the default a personalisation sets now
       storage_mode: 0x51,
       storage_disk0size: 8388608,
+      storage_capacity: 62521342,
       devid: 'PPA-0001',
+      ip: '192.168.7.1/24',
+      dnsd: false,
+      http_option_hsts: true,
+      http_option_dosprot_mode: 0,
+      ctx: 0,
+      policy: ['pubkey_in_search', 'pubkey_in_list'],
     },
+    ccMode: 0,                   // kept from the init; GET /system/status reports it
     keys: [
       key('8a41f0c2d3e45b67912c4d0ea7b3f658', 'wg-peer-03', 'PKEY,ECDH,CURVE25519', 'WireGuard identity, laptop', '2026-02-02'),
       key('c07d5a1b9e3f2c48a06e51d97b2f4380', 'git-signing', 'ATT,PKEY,ExDSA,ED25519', 'Commits and tags', '2026-02-02'),
@@ -260,7 +268,8 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
 
   const freshConfig = () => ({
     user: '', email: '', hostname: 'my.ence.do', origin: '*', trusted_ts: true, trusted_backend: true,
-    allow_keysearch: false, storage_mode: 0x51, storage_disk0size: 8388608, devid: 'PPA-0001',
+    allow_keysearch: false, storage_mode: 0x51, storage_disk0size: 8388608, storage_capacity: 62521342, devid: 'PPA-0001',
+    ip: '192.168.7.1/24', dnsd: false, http_option_hsts: true, http_option_dosprot_mode: 0, ctx: 0, policy: [],
   });
   const NAMES = ['my', 'dev', 'devel', 'moje'];           // the prefixes the broker hands out for free
 
@@ -334,6 +343,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
         storage: state.storage,
         temp: state.temp,
         fls_state: 0,
+        cc_mode: state.ccMode,
       }];
     }
     if (p === '/mock/api/system/selftest') {
@@ -428,9 +438,13 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
         expectedPub = body.userkey;                 // that password now opens it
         return [200, { updated: true, userkey: true }];
       }
+      // As the firmware: hostname, ip and policy are not settable; a new split or cipher formats the drives.
+      const reformat = ('storage_disk0size' in body && body.storage_disk0size !== state.config.storage_disk0size)
+        || ('storage_mode' in body && body.storage_mode !== state.config.storage_mode);
       for (const [key, value] of Object.entries(body)) {
-        if (key in state.config) state.config[key] = value;
+        if (key in state.config && !['hostname', 'ip', 'policy', 'storage_capacity', 'devid'].includes(key)) state.config[key] = value;
       }
+      if (reformat) state.formatPolls = 4;
       return [200, { updated: true }];
     }
     if (p === '/mock/api/auth/init' && method === 'GET') {
@@ -448,6 +462,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       const next = freshConfig();
       for (const key of Object.keys(next)) if (key in cfg) next[key] = cfg[key];
       state.config = next;
+      state.ccMode = cfg.cc_mode ?? 0;
       state.keys = [];
       state.subscribers = [];
       state.personalised = true;

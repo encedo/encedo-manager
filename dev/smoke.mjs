@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
 import { createServer, MASTER_WORDS } from './serve.mjs';
+const NEW_PW = 'copper heron winter oath';   // the password section 8 changes to: above the floor
 
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 
@@ -364,42 +365,71 @@ if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module r
 // the temperature line needs a second reading, which is ten seconds away
 if (!(await waitFor(`!!document.querySelector('svg[aria-label^="Temperature"]')`, 20000))) await fail('the temperature line never drew');
 
-// 8. settings: the owner, what the module trusts, the master passphrase, a name
-//    under ence.do, the wipe guard, and a password change that ends the session
+// 8. settings: one card of folded sections, each saved on its own - the owner,
+//    the options (DNS on the USB network), the web server, the self-tests read
+//    back, the 24 words, the drives behind FORMAT, the wipe guard, and a password
+//    change under the floor, then one that ends the session
 await evaluate(`location.hash = '#/settings'; true`);
-if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Ann’s module, as it is set up now.'`))) await fail('the settings did not render');
+if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Ann · my.ence.do'`))) await fail('the settings did not render');
+const openSec = (key) => evaluate(`(() => { const d = document.querySelector('details[data-sec="${key}"]'); d.open = true; d.dispatchEvent(new Event('toggle')); return true; })()`);
+const secSum = (key) => `(document.querySelector('details[data-sec="${key}"] .sum')?.textContent ?? '')`;
+const secSays = (key, text) => `!!document.querySelector('details[data-sec="${key}"]')?.textContent.includes(${JSON.stringify(text)})`;
 
+await openSec('owner');
 await evaluate(`(() => {
-  const form = [...document.querySelectorAll('form.card')].find(f => f.textContent.includes('Who it belongs to'));
-  form.querySelector('input').value = 'Ann R';
-  form.requestSubmit(); return true;
+  const user = document.querySelector('#s-user');
+  user.value = 'Ann R'; user.dispatchEvent(new Event('input', { bubbles: true }));
+  user.form.requestSubmit(); return true;
 })()`);
-if (!(await waitFor(`document.body.textContent.includes('Saved. The module answers with what it made of it.')`))) await fail('the owner did not save');
-if (!(await waitFor(`document.querySelector('h1')?.textContent.startsWith('Ann R')`))) await fail('and the page did not read it back');
+if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Ann R · my.ence.do'`))) await fail('the owner did not save, or the page did not read it back');
 
+if (!(await waitFor(`${secSum('options')}.startsWith('3 of 4 on')`))) await fail('the options summary is wrong: ' + await evaluate(secSum('options')));
+await openSec('options');
 await evaluate(`(() => {
-  const form = [...document.querySelectorAll('form.card')].find(f => f.textContent.includes('What it takes on faith'));
-  const answers = [...form.querySelectorAll('select')];
-  answers[2].value = '1';                      // answer key searches without a token
-  form.requestSubmit(); return true;
+  const sec = document.querySelector('details[data-sec="options"]');
+  sec.querySelector('button.switch[aria-label="DNS on the USB network"]').click();
+  sec.querySelector('form').requestSubmit(); return true;
 })()`);
-if (!(await waitFor(`document.body.textContent.includes('3 of 3 on')`))) await fail('the trust settings did not save');
+if (!(await waitFor(`${secSum('options')}.startsWith('4 of 4 on') && ${secSays('options', 'Saved.')}`))) await fail('DNS on the USB network did not save');
 
+await openSec('web');
 await evaluate(`(() => {
-  const form = [...document.querySelectorAll('form.card')].find(f => f.textContent.includes('Master passphrase'));
-  form.querySelector('textarea').value = ${JSON.stringify(MASTER_WORDS)};
-  form.requestSubmit(); return true;
+  const sec = document.querySelector('details[data-sec="web"]');
+  [...sec.querySelectorAll('.levels button')].find(b => b.textContent === '3 s').click();
+  sec.querySelector('form').requestSubmit(); return true;
 })()`);
-if (!(await waitFor(`document.querySelector('h1')?.textContent.includes('unlocked with the master passphrase')`))) await fail('the 24 words did not unlock the settings');
+if (!(await waitFor(`${secSum('web')} === 'HSTS on · DoS guard 3 s' && ${secSays('web', 'Saved.')}`))) await fail('the DoS guard did not save');
+if (!(await evaluate(`${secSum('cc')} === 'all on · CC mode' && [...document.querySelectorAll('details[data-sec="cc"] button.switch')].every(b => b.disabled)`))) await fail('the self-tests are not shown, locked');
+if (!(await evaluate(`[...document.querySelectorAll('details[data-sec="policy"] button.switch')].every(b => b.disabled)`))) await fail('the key policy can be changed');
+
+await openSec('master');
+await evaluate(`(() => {
+  const words = document.querySelector('#s-words');
+  words.value = ${JSON.stringify(MASTER_WORDS)}; words.dispatchEvent(new Event('input', { bubbles: true }));
+  words.form.requestSubmit(); return true;
+})()`);
+if (!(await waitFor(`document.body.textContent.includes('Unlocked with the master passphrase')`))) await fail('the 24 words did not unlock the settings');
+
+await openSec('drives');
+await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Change the drives…').click(); true`);
+if (!(await waitFor(`!!document.querySelector('#s-format')`))) await fail('the drives did not open for a change');
+await evaluate(`(() => {
+  [...document.querySelectorAll('button.preset')].find(b => b.textContent.startsWith('½')).click();
+  const typed = document.querySelector('#s-format');
+  typed.value = 'yes'; typed.dispatchEvent(new Event('input', { bubbles: true }));
+  [...document.querySelectorAll('button')].find(b => b.textContent === 'Format the drives').click(); return true;
+})()`);
+if (!(await waitFor(`${secSays('drives', 'Type FORMAT to confirm')}`))) await fail('the drives were formatted without FORMAT');
+await evaluate(`(() => {
+  const typed = document.querySelector('#s-format');
+  typed.value = 'FORMAT'; typed.dispatchEvent(new Event('input', { bubbles: true }));
+  [...document.querySelectorAll('button')].find(b => b.textContent === 'Format the drives').click(); return true;
+})()`);
+if (!(await waitFor(`${secSays('drives', 'The drives are formatted to the new layout.')}`, 20000))) await fail('the drives were not formatted');
+await openSec('name');
 await shot('smoke-settings.png');
 
-await evaluate(`(() => {
-  const form = [...document.querySelectorAll('form.card')].find(f => f.textContent.includes('What it is called'));
-  form.querySelector('input').value = 'ann-ppa';
-  [...form.querySelectorAll('button')].find(b => b.textContent === 'Is it free?').click(); return true;
-})()`);
-if (!(await waitFor(`document.body.textContent.includes('ann-ppa.ence.do is free.')`))) await fail('the domain check said nothing');
-
+await openSec('wipe');
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Wipe the module').click(); true`);
 if (!(await waitFor(`!!document.querySelector('input[placeholder="WIPE"]')`))) await fail('the wipe did not ask to be confirmed');
 await evaluate(`(() => {
@@ -409,26 +439,23 @@ await evaluate(`(() => {
 if (!(await waitFor(`document.body.textContent.includes('Type WIPE to confirm')`))) await fail('the wipe accepted something other than WIPE');
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Keep everything').click(); true`);
 
-await evaluate(`(() => {
-  const form = [...document.querySelectorAll('form.card')].find(f => f.textContent.includes('Password'));
-  const fields = [...form.querySelectorAll('input')];
-  fields[0].value = 'demo2'; fields[1].value = 'demo3';
-  form.requestSubmit(); return true;
+await openSec('password');
+const typePw = (next, again) => evaluate(`(() => {
+  for (const [id, v] of [['s-pw-new', ${JSON.stringify(next)}], ['s-pw-again', ${JSON.stringify(again)}]]) { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }
+  document.getElementById('s-pw-new').form.requestSubmit(); return true;
 })()`);
-if (!(await waitFor(`document.body.textContent.includes('The two passwords are not the same.')`))) await fail('two different passwords were accepted');
-await evaluate(`(() => {
-  const form = [...document.querySelectorAll('form.card')].find(f => f.textContent.includes('Password'));
-  const fields = [...form.querySelectorAll('input')];
-  fields[0].value = 'demo2'; fields[1].value = 'demo2';
-  form.requestSubmit(); return true;
-})()`);
+await typePw(NEW_PW, NEW_PW + ' x');
+if (!(await waitFor(`document.body.textContent.includes('The two new passwords are not the same.')`))) await fail('two different passwords were accepted');
+await typePw('demo2', 'demo2');
+if (!(await waitFor(`document.body.textContent.includes('The new password is too easy to guess.')`))) await fail('a password under the floor was accepted');
+await typePw(NEW_PW, NEW_PW);
 if (!(await waitFor(`!!document.querySelector('#password')`))) await fail('changing the password did not end the session');
 await evaluate(`document.querySelector('#password').value = 'demo'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`document.body.textContent.includes('The password is not correct.')`))) await fail('the old password still worked');
-await evaluate(`document.querySelector('#remember').checked = true; document.querySelector('#password').value = 'demo2'; document.querySelector('form').requestSubmit(); true`);
+await evaluate(`document.querySelector('#remember').checked = true; document.querySelector('#password').value = '${NEW_PW}'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`!!document.querySelector('.sidebar')`))) await fail('the new password did not sign in');
 // Signing in again lands on the page that was open, and the master authorisation went with the old session.
-if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Ann R’s module, as it is set up now.'`))) await fail('the settings still claim the master passphrase is in use');
+if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Ann R · my.ence.do' && !document.body.textContent.includes('Unlocked with the master passphrase')`))) await fail('the settings still claim the master passphrase is in use');
 await evaluate(`location.hash = '#/'; true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('the overview did not come back');
 
@@ -439,7 +466,7 @@ if (!(await waitFor(`!!document.querySelector('#password')`))) await fail('sign 
 // 9b. without the tick, a page that needs a token asks for the password, says
 //     what for, and stops asking once "do not ask again" is answered
 if (await evaluate(`document.querySelector('#remember').checked`)) await fail('signing out should have unticked it');
-await evaluate(`document.querySelector('#password').value = 'demo2'; document.querySelector('form').requestSubmit(); true`);
+await evaluate(`document.querySelector('#password').value = '${NEW_PW}'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('unticked sign-in did not get in');
 await evaluate(`location.hash = '#/keychain'; true`);
 if (!(await waitFor(`document.querySelector('.veil h1')?.textContent === 'Allow this?'`))) await fail('the keychain did not ask for the password');
@@ -454,7 +481,7 @@ if (!(await waitFor(`document.body.textContent.includes('The password is not cor
 if (!(await waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Try again')`))) await fail('a refused password left no way back');
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Try again').click(); true`);
 if (!(await waitFor(`document.querySelector('.veil h1')?.textContent === 'Allow this?'`))) await fail('it did not ask again after the wrong one');
-await evaluate(`document.querySelector('#scope-remember').checked = true; document.querySelector('#scope-password').value = 'demo2'; document.querySelector('.veil form').requestSubmit(); true`);
+await evaluate(`document.querySelector('#scope-remember').checked = true; document.querySelector('#scope-password').value = '${NEW_PW}'; document.querySelector('.veil form').requestSubmit(); true`);
 if (!(await waitFor(`!document.querySelector('.veil') && document.querySelectorAll('tbody tr').length > 0`, 10000))) await fail('the keychain did not open after the password');
 await evaluate(`location.hash = '#/log'; true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent.startsWith('7 log files')`, 10000))) await fail('the log asked again after "do not ask again"');
@@ -485,7 +512,7 @@ if (!(await waitFor(`!!document.querySelector('#password')`))) await fail('sign 
 
 // 11. a module out of the box: wipe this one from Settings, then personalise it
 //     through the form, get the proof, and sign in with the new password
-await evaluate(`location.hash = '#/'; document.querySelector('#remember').checked = true; document.querySelector('#password').value = 'demo2'; document.querySelector('form').requestSubmit(); true`);   // step 8 changed it
+await evaluate(`location.hash = '#/'; document.querySelector('#remember').checked = true; document.querySelector('#password').value = '${NEW_PW}'; document.querySelector('form').requestSubmit(); true`);   // step 8 changed it
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('could not sign in again for the wipe');
 await evaluate(`location.hash = '#/settings'; true`);
 if (!(await waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Wipe the module')`))) await fail('the settings did not render');
@@ -572,5 +599,5 @@ if (!(await waitFor(`document.querySelector('#manager-update')?.textContent === 
 
 const bad = logs.filter((l) => /EXCEPTION|error/i.test(l));
 if (bad.length) { console.log('console:', bad.join('\n')); await fail('page logged errors'); }
-console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/unpair/do it anyway on a broker 4xx), hardware (health check/tokens/reboot guard/temperature), settings (owner/trust/master words/domain/wipe guard/password change), sign-out, phone sign-in with per-scope requests, wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
+console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/unpair/do it anyway on a broker 4xx), hardware (health check/tokens/reboot guard/temperature), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/master words/drives behind FORMAT/wipe guard/password change under the floor), sign-out, phone sign-in with per-scope requests, wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
 await cleanup();

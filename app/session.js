@@ -805,10 +805,11 @@ export class Session extends EventTarget {
         allow_keysearch: Boolean(fields.allow_keysearch),
         origin: String(fields.origin ?? '*').trim() || '*',
         ctx: 0,
+        cc_mode: Number(fields.cc_mode ?? 0) & 15,   // a bit set turns that runtime self-test off; 0 is CC mode
       };
       if (!epa) {          // an EPA has no USB network and no drive to lay out
         cfg.ip = fields.ip || DEFAULT_IP;
-        cfg.dnsd = false;
+        cfg.dnsd = Boolean(fields.dnsd);
         cfg.storage_mode = fields.storage_mode ?? 0x51;
         cfg.storage_disk0size = fields.storage_disk0size ?? 8388608;
       }
@@ -917,6 +918,23 @@ export class Session extends EventTarget {
   async saveConfig(patch) {
     await this.hem.setConfig(undefined, patch);
     return this.refreshConfig();
+  }
+
+  /**
+   * A new split or cipher for the drives (PPA). The module formats both of them:
+   * what is on them is gone, the keychain is not. Busy until the format is done.
+   */
+  async changeDrives({ storage_disk0size, storage_mode }) {
+    await this.hem.setConfig(undefined, { storage_disk0size, storage_mode });
+    await this.#waitFormatted(null);
+    return this.refreshConfig();
+  }
+
+  /** A certificate request for the module's name, for a domain of the owner's own: base64 DER. */
+  async makeCsr() {
+    const answer = await this.hem.setConfig(undefined, { gen_csr: true });
+    if (!answer?.csr) throw new HemError('The module made no certificate request', { code: 'no_csr' });
+    return answer.csr;
   }
 
   /**

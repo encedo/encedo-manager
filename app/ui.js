@@ -165,11 +165,24 @@ export function statusGrid(items, { cols = 3 } = {}) {
 /** Column widths for a table.fixed, as percentages or lengths. */
 export const colgroup = (widths) => h('colgroup', {}, widths.map((w) => h('col', { style: `width: ${w};` })));
 
-/** Replace the children of `el`. */
+/**
+ * Replace the children of `el`. A field being typed into keeps the caret: the
+ * status poll repaints every 15 s, and a field with an id is found again by it.
+ */
 export function render(el, ...children) {
   queueMicrotask(placeHelp);   // a bubble whose (?) was painted over goes with it
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  const typing = active?.id && el.contains(active) && /^(INPUT|TEXTAREA)$/.test(active.tagName)
+    ? { id: active.id, start: active.selectionStart, end: active.selectionEnd } : null;
   el.replaceChildren();
   append(el, children);
+  if (typing) {
+    const again = document.getElementById(typing.id);
+    if (again && /^(INPUT|TEXTAREA)$/.test(again.tagName)) {
+      again.focus({ preventScroll: true });
+      try { if (typing.start != null) again.setSelectionRange(typing.start, typing.end); } catch { /* not a text field */ }
+    }
+  }
   return el;
 }
 
