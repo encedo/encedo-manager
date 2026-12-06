@@ -237,7 +237,8 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       storage_mode: 0x51,
       storage_disk0size: 8388608,
       storage_capacity: 62521342,
-      devid: 'PPA-0001',
+      genuine_id: '0123a1b2c3d4e5f601',   // the secure element's serial (devid went with DEV-505)
+      eid_sign: 'bW9jayBpbnN0YW5jZSBsb2cga2V5',   // eid comes from the mock's own (the salt of the password)
       ip: '192.168.7.1/24',
       dnsd: false,
       http_option_hsts: true,
@@ -268,7 +269,8 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
 
   const freshConfig = () => ({
     user: '', email: '', hostname: 'my.ence.do', origin: '*', trusted_ts: true, trusted_backend: true,
-    allow_keysearch: false, storage_mode: 0x51, storage_disk0size: 8388608, storage_capacity: 62521342, devid: 'PPA-0001',
+    allow_keysearch: false, storage_mode: 0x51, storage_disk0size: 8388608, storage_capacity: 62521342, genuine_id: '0123a1b2c3d4e5f601',
+    eid_sign: 'bW9jayBpbnN0YW5jZSBsb2cga2V5',
     ip: '192.168.7.1/24', dnsd: false, http_option_hsts: true, http_option_dosprot_mode: 0, ctx: 0, policy: [],
   });
   const NAMES = ['my', 'dev', 'devel', 'moje'];           // the prefixes the broker hands out for free
@@ -333,6 +335,8 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
     }];
     // The fields a real PPA answers with — no hostname (that is in the config),
     // a whole-degree temperature, and `ctx`, whose meaning the firmware knows.
+    // As the firmware: while the drives are formatted every call but status and version is 409.
+    if (p.startsWith('/mock/api/') && state.formatPolls > 1 && !['/mock/api/system/status', '/mock/api/system/version'].includes(p)) return [409, { error: 'formatting' }];
     if (p === '/mock/api/system/status') {
       state.temp = Math.min(52, Math.max(38, state.temp + Math.round((Math.random() - 0.5) * 2)));
       let format;
@@ -389,6 +393,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       if (!scopeOf(req)) return [403, { error: 'scope' }];
       state.storage = state.storage.map((entry) => entry.split(':')[0] + ':-');   // a reboot locks the drives
       await newBoot();
+      state.down = [Date.now() + 1000, Date.now() + 5000];   // as a PPA: it answers a moment longer, then is away
       return [200, { rebooting: true }];
     }
     if (p === '/mock/api/system/checkin' && method === 'GET') return [200, { check: 'mock-check' }];
@@ -464,7 +469,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       const reformat = ('storage_disk0size' in body && body.storage_disk0size !== state.config.storage_disk0size)
         || ('storage_mode' in body && body.storage_mode !== state.config.storage_mode);
       for (const [key, value] of Object.entries(body)) {
-        if (key in state.config && !['hostname', 'ip', 'policy', 'storage_capacity', 'devid'].includes(key)) state.config[key] = value;
+        if (key in state.config && !['hostname', 'ip', 'policy', 'storage_capacity', 'genuine_id', 'eid_sign'].includes(key)) state.config[key] = value;
       }
       if (reformat) state.formatPolls = 4;
       return [200, { updated: true }];
@@ -667,7 +672,8 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       return [200, { authreply: 'mock-reply:' + ev.scope }];
     }
     if (p.startsWith('/mockbroker/notify/event/') && method === 'DELETE') return [200, { deleted: true }];
-    if (p === '/mockbroker/notify/subscribers/list') return [200, state.subscribers];
+    // as api.encedo.com: a module with no phone has no list at all (404), not an empty one
+    if (p === '/mockbroker/notify/subscribers/list') return state.subscribers.length ? [200, state.subscribers] : [404, { error: 'no subscribers' }];
     if (p === '/mockbroker/notify/subscribers/delete') {
       const before = state.subscribers.length;
       state.subscribers = state.subscribers.filter((s) => s.pid !== body.pid);

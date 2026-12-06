@@ -36,7 +36,6 @@ export function renderSettings(session, view) {
       owner(view, config),
       password(session, view),
       options(view, config, ppa),
-      webServer(view, config),
       wipe(view)))),
     h('div.card', { 'data-card': 'once' }, h('div.card-body', {}, h('div.stack-s', {},
       h('div', {}, h('h2', {}, 'Set at personalisation'),
@@ -133,7 +132,13 @@ function options(view, config, ppa) {
   const d = view.draft('options');
   const keys = ppa ? [...TRUST, 'dnsd'] : TRUST;
   const sum = h('span.sum');
-  const show = () => { sum.textContent = `${keys.filter((k) => d[k]).length} of ${keys.length} on · ${view.fixedOrigins().length + d.origins.length} web origins`; };
+  const show = () => { sum.textContent = `${[...keys, 'hsts'].filter((k) => d[k]).length} of ${keys.length + 1} on · ${view.fixedOrigins().length + d.origins.length} web origins · DoS guard ${dosLabel(d.dos)}`; };
+  const levels = h('div.levels', { role: 'group', 'aria-label': 'DoS guard' }, DOS_LEVELS.map(([v, t]) =>
+    h('button', { type: 'button', 'aria-pressed': String(d.dos === v), onclick: (e) => {
+      d.dos = v;
+      for (const b of e.target.parentElement.children) b.setAttribute('aria-pressed', String(b === e.target));
+      show();
+    } }, t)));
   const origins = originEditor({
     fixed: () => view.fixedOrigins(), list: d.origins, add: (raw) => view.addOrigin(raw), remove: (i) => view.removeOrigin(i), text: () => view.originText(),
     onchange: show, id: 's-origin-add', hold: d,
@@ -141,30 +146,11 @@ function options(view, config, ppa) {
   show();
   return fold(view.open, 'options', 'Options', null, sum,
     saving(view, 'options', () => view.saveOptions(), [
-      h('div.switch-group', {}, keys.map((k) => switchRow(k, d[k], (v) => { d[k] = v; show(); }))),
+      h('div.switch-group', {}, [...keys, 'hsts'].map((k) => switchRow(k, d[k], (v) => { d[k] = v; show(); }))),
       h('div.field', {}, h('span.field-label', {}, labelled('Allowed web origins', 'origin')), origins),
-    ], 'Save the options'));
-}
-
-// -- web server -------------------------------------------------------------------------
-
-function webServer(view, config) {
-  const d = view.draft('web');
-  const sum = h('span.sum');
-  const show = () => { sum.textContent = `HSTS ${d.hsts ? 'on' : 'off'} · DoS guard ${dosLabel(d.dos)}`; };
-  const levels = h('div.levels', { role: 'group', 'aria-label': 'DoS guard' }, DOS_LEVELS.map(([v, t]) =>
-    h('button', { type: 'button', 'aria-pressed': String(d.dos === v), onclick: (e) => {
-      d.dos = v;
-      for (const b of e.target.parentElement.children) b.setAttribute('aria-pressed', String(b === e.target));
-      show();
-    } }, t)));
-  show();
-  return fold(view.open, 'web', 'Web server', null, sum,
-    saving(view, 'web', () => view.saveWeb(), [
-      h('div.switch-group', {}, switchRow('hsts', d.hsts, (v) => { d.hsts = v; show(); })),
       h('div.field', {}, h('span.field-label', {}, labelled('DoS guard', 'dosprot')), levels,
         h('span.say', {}, 'How long a client has to send its request headers before the connection is closed.')),
-    ], 'Save the web server'));
+    ], 'Save the options'));
 }
 
 function policy(view, config) {

@@ -25,8 +25,8 @@ export function createSettingsView({ session, paint, probeAgain }) {
         options: () => ({
           trusted_ts: Boolean(c.trusted_ts), trusted_backend: Boolean(c.trusted_backend), allow_keysearch: Boolean(c.allow_keysearch), dnsd: Boolean(c.dnsd),
           origins: String(c.origin ?? '').split(/\s+/).filter(Boolean),
+          hsts: c.http_option_hsts !== false, dos: Number(c.http_option_dosprot_mode ?? 0),   // the web server (owner, 2026-12-06: under Options)
         }),
-        web: () => ({ hsts: c.http_option_hsts !== false, dos: Number(c.http_option_dosprot_mode ?? 0) }),
       }[sec];
       view.drafts[sec] = fresh();
       return view.drafts[sec];
@@ -96,14 +96,10 @@ export function createSettingsView({ session, paint, probeAgain }) {
       const c = checkOrigin(origin, { mustAllow: view.mustAllow() });
       if (c.over) return view.say('options', 'error', 'The list of web origins is longer than the 127 characters the module keeps.');
       if (!c.ok) return view.say('options', 'error', 'The list of web origins needs a look.');
-      const patch = { trusted_ts: d.trusted_ts, trusted_backend: d.trusted_backend, allow_keysearch: d.allow_keysearch, origin };
+      const patch = { trusted_ts: d.trusted_ts, trusted_backend: d.trusted_backend, allow_keysearch: d.allow_keysearch, origin,
+        http_option_hsts: d.hsts, http_option_dosprot_mode: d.dos };
       if (view.hasDrives()) patch.dnsd = d.dnsd;
       return view.send('options', patch);
-    },
-
-    saveWeb() {
-      const d = view.draft('web');
-      return view.send('web', { http_option_hsts: d.hsts, http_option_dosprot_mode: d.dos });
     },
 
     // -- password ------------------------------------------------------------------------

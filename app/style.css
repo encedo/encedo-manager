@@ -274,8 +274,8 @@ tbody tr:last-child td { border-bottom: 0; }
 .field input[aria-invalid="true"] { border-color: var(--exposed-line); }
 
 /* names on the broker's list */
-.choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.choice { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--rule-firm); border-radius: 5px; background: var(--surface); color: var(--ink); font: 13px var(--mono); text-align: left; cursor: pointer; }
+.choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.choice { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; padding: 10px 12px; border: 1px solid var(--rule-firm); border-radius: 5px; background: var(--surface); color: var(--ink); font: 13px var(--mono); text-align: left; cursor: pointer; }
 .choice.own { font-family: var(--sans); font-size: 14px; }
 .choice::before { content: ""; width: 12px; height: 12px; flex: none; border-radius: 50%; border: 1.5px solid var(--rule-firm); }
 .choice[aria-checked="true"] { border-color: var(--sealed); background: var(--sealed-soft); color: var(--sealed); }
@@ -460,3 +460,5 @@ table.kv { table-layout: fixed; }
 table.kv td { vertical-align: baseline; overflow-wrap: anywhere; }
 /* the 24 words: the dialog stands from the top, so the words added under its buttons do not move them */
 .veil:has(.w-entry) { align-items: flex-start; padding-top: max(24px, 8vh); overflow-y: auto; }
+
+.step-t { font: 12px var(--mono); color: var(--muted); margin-left: 8px; font-variant-numeric: tabular-nums; }

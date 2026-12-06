@@ -1017,7 +1017,8 @@ test('a module out of the box is told by its status, and the words plus the pass
     assert.equal(result.rebootRequired, false, 'my.ence.do is what it answers to already');
     assert.ok(result.instanceid?.startsWith('INST-'));
     assert.equal(result.tls.crt, 'CRT');
-    assert.equal(result.config.devid, 'PPA-0001', 'the proof gets the ids from the config');
+    assert.equal(result.config.genuine_id, '0123a1b2c3d4e5f601', 'the proof gets the ids from the config, read once the drives are formatted');
+    assert.ok(result.config.eid && result.config.eid_sign);
     assert.equal(result.config.origin, FIELDS.origin, 'the origin list goes to the module as it was chosen');
     assert.equal(s.state.setup.result.words, result.words, 'the words stay until the person has them');
 
@@ -1154,7 +1155,7 @@ test('a personalisation that fails is rolled back, and the module is out of the 
 
 test('the proof of personalisation is a PDF a reader can open, with the words in it', () => {
   const words = 'chat march maximum extra maple panda chapter mammal slogan fun actual know hungry catalog grape cherry bubble zone august salad dilemma avoid trigger cotton';
-  const bytes = proofOfPersonalisation({ hostname: 'my.ence.do', issued: '2026-09-07T10:00:00Z', instanceid: 'INST-1', devid: 'PPA-0001', eid: 'EID', eid_sign: 'SIGN', user: 'Ann (ann@example.com)', trusted_ts: true, trusted_backend: false, allow_keysearch: false, hardware: 'PPA rev 2.2', firmware: 'FW v1.2.2', words });
+  const bytes = proofOfPersonalisation({ hostname: 'my.ence.do', issued: '2026-09-07T10:00:00Z', instanceid: 'INST-1', serial: 'PPA-0001', eid: 'EID', eid_sign: 'SIGN', user: 'Ann (ann@example.com)', trusted_ts: true, trusted_backend: false, allow_keysearch: false, hardware: 'PPA rev 2.2', firmware: 'FW v1.2.2', words });
   const text = Buffer.from(bytes).toString('latin1');
   assert.ok(text.startsWith('%PDF-1.4'));
   assert.ok(text.trimEnd().endsWith('%%EOF'));
@@ -1436,12 +1437,13 @@ test('a reboot this page did not cause (a power cycle): the refused token is ren
     const other = new Session(own.urls);          // reboots the module behind this page's back
     await other.waitForDevice({ intervalMs: 10 });
     await other.signIn('demo', { remember: true });
-    await other.reboot();
+    await other.reboot();                         // returns once the module has gone (it is away a few seconds)
+    await other.waitForDevice({ intervalMs: 50 });
 
     // The sign-in token is of the old boot: the module refuses it; the password
     // remembered for that boot is gone too (a new spk), so the page asks for it.
     const reading = s.refreshConfig();
-    while (!s.state.asking) await new Promise((r) => setTimeout(r, 5));
+    for (let i = 0; !s.state.asking; i++) { assert.ok(i < 2000, 'the page never asked for the password'); await new Promise((r) => setTimeout(r, 5)); }
     assert.equal(s.state.asking.kind, 'password');
     s.state.asking.submit('demo', true);
     assert.equal((await reading).user, 'Ann');
@@ -1452,6 +1454,7 @@ test('a reboot this page did not cause (a power cycle): the refused token is ren
     await other.waitForDevice({ intervalMs: 10 });
     await other.signIn('demo', { remember: true });
     await other.reboot();                         // again; this page still holds tokens of the old boot
+    await other.waitForDevice({ intervalMs: 50 });
     await s.signIn('demo', { remember: true });
     assert.equal(s.state.phase, 'signed-in');
     assert.equal((await s.refreshConfig()).user, 'Ann');

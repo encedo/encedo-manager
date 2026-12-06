@@ -495,7 +495,9 @@ export class Session extends EventTarget {
   /** Ask the broker again which phones it routes to. Needs the backend. */
   async refreshPhones() {
     if (!this.state.online) return this.state.phones;
-    const phones = await this.hem.listExtAuth();
+    let phones;
+    // The broker answers 404 for a module that has never had a phone (a fresh one, 2026-12-06): no list is none.
+    try { phones = await this.hem.listExtAuth(); } catch (e) { if (e instanceof HemError && e.code === 'http_404') phones = []; else throw e; }
     this.#set({ phones, paired: phones.length > 0, pairedCount: phones.length, lastError: null });
     return phones;
   }
@@ -803,7 +805,13 @@ export class Session extends EventTarget {
     const custom = mode === 'ence' || mode === 'domain';   // the module makes a key and a CSR for the name
     // a name or domain of the owner's own is registered to its owner's e-mail
     if (custom && !isEmail(fields.email)) throw new HemError('A name or domain of your own needs an e-mail', { code: 'email_required' });
-    const progress = (step, status = null) => this.#set({ setup: { ...this.state.setup, step, status } });
+    // `since`: when the running step began; `took`: the seconds each finished step took (the page shows both)
+    const progress = (step, status = null) => {
+      const prev = this.state.setup ?? {};
+      if (step === prev.step) { this.#set({ setup: { ...prev, status } }); return; }
+      const took = prev.step && prev.since ? { ...prev.took, [prev.step]: Math.round((Date.now() - prev.since) / 1000) } : prev.took;
+      this.#set({ setup: { ...prev, step, status, since: Date.now(), took } });
+    };
     this.#set({ setup: { step: 'words', status: null, fields: { ...fields, hostname }, result: null, error: null } });
 
     try {
@@ -833,11 +841,12 @@ export class Session extends EventTarget {
       if (!init?.token) throw new HemError('The module accepted nothing', { code: 'init_failed' });
       const result = { words, token: init.token, instanceid: init.instanceid ?? null, hostname, genuine: init.genuine ?? null, csr: init.csr ?? null, tls: null, rebootRequired: !playground && hostname !== this.currentName(), ownDomain: mode === 'domain', config: null };
       this.#set({ setup: { ...this.state.setup, result } });
-      // The ids the proof document names (eid, devid, eid_sign) live in the config.
-      try { result.config = await this.hem.getConfig(init.token); } catch (e) { if (!(e instanceof HemError)) throw e; }
 
       progress('format');
       await this.#waitFormatted(signal);
+      // The ids the proof names (eid, eid_sign, genuine_id) live in the config. Read after the
+      // format: while the drives are formatted every call but status and version is 409.
+      try { result.config = await this.hem.getConfig(init.token); } catch (e) { if (!(e instanceof HemError)) throw e; }
 
       if (online && register) {
         progress('domain');
@@ -910,11 +919,15 @@ export class Session extends EventTarget {
     const result = this.state.setup?.result;
     if (!result) throw new HemError('Nothing to finish', { code: 'not_personalising' });
     const reboot = Boolean(result.rebootRequired);
+    let gone = false;
     if (reboot) {
       try { await this.hem.reboot(result.token); } catch (e) { if (!(e instanceof HemError)) throw e; }
+      // It answers for a moment longer before it restarts: wait until it is gone, or the
+      // sign-in form shows and then the module drops away under it (as with a wipe).
+      gone = await this.#waitGone({ maxMs: 60_000 });
     }
     this.hem.clearKeys();
-    this.#set({ setup: null, phase: 'probing', attempts: 0, status: null, paired: null, pairedCount: null, lastError: null });
+    this.#set({ setup: null, phase: 'probing', attempts: 0, rebootingSince: gone ? Date.now() : null, rebootWhy: 'setup', status: null, paired: null, pairedCount: null, lastError: null });
     return { reboot, hostname: result.hostname };
   }
 
@@ -1031,7 +1044,9 @@ export class Session extends EventTarget {
   async reboot() {
     const answer = await this.hem.reboot();
     this.hem.clearKeys();   // DEV-535: every token and the remembered password die with this boot
-    this.#set({ phase: 'probing', attempts: 0, status: null, keys: null, logs: null });
+    // It answers a moment longer; a probe now would find it up, and the module drops away under the sign-in.
+    const gone = await this.#waitGone({ maxMs: 60_000 });
+    this.#set({ phase: 'probing', attempts: 0, rebootingSince: gone ? Date.now() : null, rebootWhy: 'reboot', status: null, keys: null, logs: null });
     return answer;
   }
 

@@ -388,22 +388,23 @@ await evaluate(`(() => {
 })()`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Ann R · my.ence.do'`))) await fail('the owner did not save, or the page did not read it back');
 
-if (!(await waitFor(`${secSum('options')}.startsWith('3 of 4 on')`))) await fail('the options summary is wrong: ' + await evaluate(secSum('options')));
+if (!(await waitFor(`${secSum('options')}.startsWith('4 of 5 on')`))) await fail('the options summary is wrong: ' + await evaluate(secSum('options')));
 await openSec('options');
 await evaluate(`(() => {
   const sec = document.querySelector('details[data-sec="options"]');
   sec.querySelector('button.switch[aria-label="DNS on the USB network"]').click();
   sec.querySelector('form').requestSubmit(); return true;
 })()`);
-if (!(await waitFor(`${secSum('options')}.startsWith('4 of 4 on') && ${secSays('options', 'Saved.')}`))) await fail('DNS on the USB network did not save');
+if (!(await waitFor(`${secSum('options')}.startsWith('5 of 5 on') && ${secSays('options', 'Saved.')}`))) await fail('DNS on the USB network did not save');
 
-await openSec('web');
+// the web server is part of the options (owner, 2026-12-06)
+if (await evaluate(`!!document.querySelector('details[data-sec="web"]')`)) await fail('the web server is still a section of its own');
 await evaluate(`(() => {
-  const sec = document.querySelector('details[data-sec="web"]');
+  const sec = document.querySelector('details[data-sec="options"]');
   [...sec.querySelectorAll('.levels button')].find(b => b.textContent === '3 s').click();
   sec.querySelector('form').requestSubmit(); return true;
 })()`);
-if (!(await waitFor(`${secSum('web')} === 'HSTS on · DoS guard 3 s' && ${secSays('web', 'Saved.')}`))) await fail('the DoS guard did not save');
+if (!(await waitFor(`${secSum('options')}.endsWith('DoS guard 3 s') && ${secSays('options', 'Saved.')}`))) await fail('the DoS guard did not save');
 if (!(await evaluate(`${secSum('cc')} === 'all on · CC mode' && [...document.querySelectorAll('details[data-sec="cc"] button.switch')].every(b => b.disabled)`))) await fail('the self-tests are not shown, locked');
 if (!(await evaluate(`[...document.querySelectorAll('details[data-sec="policy"] button.switch')].every(b => b.disabled)`))) await fail('the key policy can be changed');
 
@@ -566,6 +567,8 @@ if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Working.'`))
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is yours.'`, 30000))) await fail('the personalisation did not finish');
 if (!(await evaluate(`document.querySelectorAll('.words span').length === 24`))) await fail('the 24 words are not shown');
 if (!(await evaluate(`document.querySelector('button.go')?.disabled`))) await fail('continuing is not gated on the proof');
+// the ids come from the configuration, read once the drives are formatted (409 while they are)
+if (!(await evaluate(`document.body.textContent.includes('0123a1b2c3d4e5f601')`))) await fail('the serial number (genuine_id) is not on the summary');
 await shot('smoke-personalise-done.png');
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Download the PDF').click(); true`);
 if (!(await waitFor(`!document.querySelector('button.go')?.disabled`))) await fail('the download did not release the gate');

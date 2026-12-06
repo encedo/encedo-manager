@@ -25,6 +25,9 @@ export function renderSignIn(root, session, view) {
 export const REBOOT_GRACE_MS = 60_000;
 export const rebooting = (state) => Boolean(state.rebootingSince) && Date.now() - state.rebootingSince < REBOOT_GRACE_MS;
 
+/** What the splash says the module is restarting for. */
+const WHY = { wipe: ' after the wipe', setup: ' with its new configuration', reboot: '' };
+
 function splash(session) {
   const { state } = session;
   const host = session.urls.hem.replace(/^https?:\/\//, '');
@@ -32,7 +35,7 @@ function splash(session) {
     mark(56),
     h('div.masthead', {}, h('span', {}, h('b', {}, PRODUCT), `  ${versionLabel()}`)),
     h('p.mono.muted', {}, rebooting(state)
-      ? `${host} is restarting ${state.rebootWhy === 'wipe' ? 'after the wipe' : 'into the new firmware'} · ${Math.floor((Date.now() - state.rebootingSince) / 1000)} s`
+      ? `${host} is restarting${WHY[state.rebootWhy] ?? ' into the new firmware'} · ${Math.floor((Date.now() - state.rebootingSince) / 1000)} s`
       : `Connecting to ${host}…`));
 }
 

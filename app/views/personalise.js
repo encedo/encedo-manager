@@ -33,7 +33,7 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
         disk0Gb: Math.max(1, Math.min(totalGb - 1, Math.round(totalGb / 4) || 1)),
         show: true, rw: true, xts: false,
         trusted_ts: true, trusted_backend: true, allow_keysearch: true, dnsd: false,
-        cc_mode: 0,              // every self-test on: CC mode
+        cc_mode: 4,              // the temperature test off (owner, 2026-12-06); 0 would be CC mode
         policy: ['pubkey_in_search', 'pubkey_in_list'],
         origins: [...(session.state.playground ? PLAYGROUND_ORIGINS : DEFAULT_ORIGINS)],   // what the owner keeps on the list; this page and the module's name go in front when it does not let them in
       };
@@ -259,7 +259,7 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
       })() : null;
       const bytes = proofOfPersonalisation({
         hostname: r.hostname, issued: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), instanceid: r.instanceid,
-        serial: cfg.devid, eid: cfg.eid, eid_sign: cfg.eid_sign,
+        serial: cfg.genuine_id, eid: cfg.eid, eid_sign: cfg.eid_sign,
         user: f.user, email: f.email,
         hardware: version?.hwv, firmware: version?.fwv,
         certificate: r.ownDomain ? (r.tls ? 'own, imported' : 'own, to be imported') : playground ? 'the playground’s' : r.tls ? 'issued by Encedo' : 'none yet',
@@ -300,8 +300,9 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
         if (view.proof) URL.revokeObjectURL(view.proof.url);
         Object.assign(view, { step: 'welcome', page: 0, form: null, proof: null, printed: false, busy: null, nameCheck: null, crt: { text: '', done: false, error: null } });
         if (reboot && /ence\.do$/.test(new URL(session.urls.hem).hostname)) {
-          // The module comes back under its new name; this page follows it there.
-          setTimeout(() => { location.href = config.servedFromDevice ? `https://${hostname}/` : `${location.pathname}?hem=https://${hostname}`; }, 15_000);
+          // The module has gone down (finishPersonalisation waits for it); it comes back
+          // under its new name, and this page follows it there and waits on the splash.
+          location.href = config.servedFromDevice ? `https://${hostname}/` : `${location.pathname}?hem=https://${hostname}`;
         }
         probeAgain();
       } catch (e) {

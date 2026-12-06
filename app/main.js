@@ -99,7 +99,8 @@ function paint() {
 
   phones.watch(route.id === 'phones' && Boolean(phones.pairing?.qrText));
   watchAsking(asking?.kind === 'phone' && phase === 'signed-in');   // the phone's seconds tick down; a password does not
-  watchUpdate((['verify', 'install', 'done'].includes(session.state.update?.step) && phase !== 'probing') || (phase === 'probing' && rebooting(session.state)));
+  watchUpdate((['verify', 'install', 'done'].includes(session.state.update?.step) && phase !== 'probing') || (phase === 'probing' && rebooting(session.state))
+    || (phase === 'unpersonalised' && ['words', 'init', 'format', 'domain', 'email', 'tls'].includes(session.state.setup?.step)));   // the seconds of each personalisation step
 
   if (phase === 'unpersonalised') return renderPersonalise(root, session, personalise);
   if (phase !== 'signed-in') return renderSignIn(root, session, signIn);

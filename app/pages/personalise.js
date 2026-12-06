@@ -11,12 +11,12 @@ import { HELP, LOCK, CC_TESTS, ccSummary, q, labelled, onSum, fold, laterTag, on
 
 /** What the module is doing, in the order it does it, for the progress list. */
 const STEPS = [
-  ['words', 'Making the master secret', 'Twenty-four words, made in this browser. They are the key the module trusts above the password.'],
-  ['init', 'Personalising the module', 'The configuration goes to the module signed by the master key; the module answers with an instance id.'],
-  ['format', 'Formatting the drives', 'The module lays out the regular disk and the secure drive.'],
-  ['domain', 'Registering the name', 'The Encedo backend issues a certificate for the name you chose.'],
-  ['email', 'Waiting for the e-mail link', 'A name of your own is confirmed by a link in the e-mail it is registered with.'],
-  ['tls', 'Installing the certificate', 'The module takes the certificate and will answer to the name.'],
+  ['words', 'Making the master secret'],
+  ['init', 'Personalising the module'],
+  ['format', 'Formatting the drives'],
+  ['domain', 'Registering the name'],
+  ['email', 'Waiting for the e-mail link'],
+  ['tls', 'Installing the certificate'],
 ];
 
 export function renderPersonalise(root, session, view) {
@@ -357,13 +357,18 @@ function working(session, view) {
         h('p.eyebrow', {}, 'Personalisation'),
         h('h1', {}, 'Working.'),
         h('p.soft', { style: 'font-size: 15.5px;' }, 'Leave the module plugged in. This takes about a minute.')),
-      h('div.steps', {}, order.map(([id, lead, rest], i) => {
+      h('div.steps', {}, order.map(([id, lead], i) => {
         const state = i < current ? 'done' : i === current ? 'now' : 'later';
-        let detail = rest;
-        if (id === 'email' && state === 'now') detail = setup.status === 'email_confirmed' ? ' Confirmed. The certificate is on its way.' : ' Open the link in the e-mail from Encedo, sent to the address the name is registered with. This page goes on by itself.';
+        // the seconds of the running step tick (main.js repaints each second), a finished one keeps its time
+        const secs = state === 'now' ? Math.floor((Date.now() - (setup.since ?? Date.now())) / 1000) : state === 'done' ? setup.took?.[id] : null;
+        // the e-mail step waits on the person: it says so; the others need no words
+        const detail = id === 'email' && state === 'now'
+          ? (setup.status === 'email_confirmed' ? ' Confirmed. The certificate is on its way.' : ' Open the link in the e-mail from Encedo, sent to the address the name is registered with.')
+          : '';
         return h('div.step', { 'data-state': state },
           h('span.step-n', {}, state === 'done' ? '✓' : state === 'now' ? '●' : '○'),
-          h('p', { style: state === 'later' ? 'color: var(--muted);' : '' }, h('b', {}, lead + (state === 'now' ? '…' : '')), state === 'later' ? '' : ' ' + detail.trim()));
+          h('p', { style: state === 'later' ? 'color: var(--muted);' : '' }, h('b', {}, lead + (state === 'now' ? '…' : '')),
+            secs != null ? h('span.step-t', {}, `${secs} s`) : null, detail));
       }))));
 }
 
@@ -376,7 +381,7 @@ function done(session, view) {
   const facts = h('dl.facts', {},
     h('div', {}, h('dt', {}, 'Name'), h('dd', {}, r.hostname)),
     h('div', {}, h('dt', {}, 'Owner'), h('dd', {}, state.setup.fields.user)),
-    h('div', {}, h('dt', {}, 'Serial number'), h('dd', {}, r.config?.devid ?? '—')),
+    h('div', {}, h('dt', {}, 'Serial number'), h('dd', {}, r.config?.genuine_id ?? '—')),
     h('div', {}, h('dt', {}, 'Certificate'), h('dd', {}, state.playground ? 'the playground’s' : own ? (r.tls ? 'imported' : 'yours, to import') : r.tls ? 'installed' : 'not yet: later, from Settings')),
     h('div.wide', {}, h('dt', {}, 'Instance ID'), h('dd', {}, r.instanceid ?? '—')));
   const words = h('div.words', { 'aria-label': 'The 24 words' }, String(r.words).trim().split(/\s+/).map((w) => h('span', {}, w)));

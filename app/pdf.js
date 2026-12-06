@@ -275,7 +275,7 @@ export function proofOfPersonalisation(p) {
   let ly = heading('Module', M, y);
   ly = table([
     ['Name', p.hostname],
-    ['Serial number', p.serial ?? p.devid ?? '', true],
+    ['Serial number', p.serial ?? '', true],
     ['Hardware', p.hardware ?? ''],
     ['Firmware', p.firmware ?? ''],
     ['Certificate', p.certificate ?? ''],
