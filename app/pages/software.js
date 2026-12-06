@@ -5,7 +5,7 @@
 // elsewhere goes in the same way; the module checks the signature either way.
 
 import { h, pageHead, statusGrid } from '../ui.js';
-import { formatBytes, formatDate, versionNumber } from '../session.js';
+import { formatBytes, formatDate } from '../session.js';
 import { VERSION } from '../version.js';
 
 const STEPS = {
@@ -30,9 +30,9 @@ export function renderSoftware(session, view) {
   const offer = session.managerOffer();   // DEV-534
   const newer = { firmware: health.newfws || null, manager: offer.state === 'offer' ? offer.latest.version : null };
 
-  const title = newer.firmware && newer.manager ? `Firmware ${versionNumber(newer.firmware)} and Manager ${newer.manager} are ready to install.`
-    : newer.firmware ? `Firmware ${versionNumber(newer.firmware)} is ready to install.`
-    : newer.manager ? `Manager ${newer.manager} is ready to install.`
+  const title = newer.firmware && newer.manager ? 'A new firmware and a new Manager are ready to install.'
+    : newer.firmware ? 'A new firmware is ready to install.'
+    : newer.manager ? 'A new Manager is ready to install.'
     : state.online === false ? 'The backend is unreachable, so the firmware was not checked.'
     : 'Everything is up to date.';
 
@@ -54,10 +54,10 @@ function versionsCard(session, view, newer, offer) {
   return h('div.card', {},
     statusGrid([
       ['Firmware installed', v.fwv ?? '—'],
-      ['Firmware available', newer.firmware ? versionNumber(newer.firmware) : state.online ? 'none newer' : '—', newer.firmware ? '' : 'pending'],
+      ['Firmware available', newer.firmware ? 'a new version' : state.online ? 'none newer' : '—', newer.firmware ? '' : 'pending'],
       ['Bootloader', v.blv ?? '—'],
       ['Manager installed', VERSION],
-      ['Manager available', newer.manager ?? (offer.state === 'reload' ? `${offer.latest.version}, installed` : offer.state === 'current' ? 'none newer' : '—'), newer.manager ? '' : 'pending'],
+      ['Manager available', newer.manager ? 'a new version' : (offer.state === 'reload' ? 'installed, reload' : offer.state === 'current' ? 'none newer' : '—'), newer.manager ? '' : 'pending'],
       ['Last check-in', when ?? (state.online === false ? 'the backend did not answer' : 'not yet')],
     ]),
     h('div.card-body', { style: 'border-top: 1px solid var(--rule);' },
@@ -84,21 +84,21 @@ function managerCard(session, view, offer) {
     : offer.backend === 'newer'
       ? h('p.soft.measure', {}, 'The backend says a newer Manager exists. It can be installed once the release site answers.')
       : null;
-  const notes = latest?.release ? h('a', { href: latest.release, target: '_blank', rel: 'noopener noreferrer' }, `What is new in ${latest.version}`) : null;
+  const notes = latest?.release ? h('a', { href: latest.release, target: '_blank', rel: 'noopener noreferrer' }, 'What is new') : null;
 
   switch (offer.state) {
     case 'offer':
-      return h('div.card', {}, head(`${latest.version} available`),
+      return h('div.card', {}, head('new version available'),
         h('div.card-body', {},
-          h('p.soft.measure', {}, `This page is Manager ${VERSION}; ${latest.version} was released ${formatDate(latest.published)}. It comes from the release site and is checked against its digest and the publisher key before it goes to the module, which checks the signature itself. The module keeps running while it is installed, and this page reloads into the new version.`),
+          h('p.soft.measure', {}, `A new Manager was released ${formatDate(latest.published)}. It comes from the release site and is checked against its digest and the publisher key before it goes to the module, which checks the signature itself. The module keeps running while it is installed, and this page reloads into the new version.`),
           backendNote,
           h('div.row', {},
-            h('button.button', { type: 'button', disabled: busyElsewhere || null, onclick: () => view.install('manager', latest) }, `Install Manager ${latest.version}`),
+            h('button.button', { type: 'button', disabled: busyElsewhere || null, onclick: () => view.install('manager', latest) }, 'Install the Manager'),
             notes)));
     case 'reload':
-      return h('div.card', {}, head(`${latest.version} installed`),
+      return h('div.card', {}, head('new version installed'),
         h('div.card-body', {},
-          h('p.soft.measure', {}, `The module already serves Manager ${latest.version}; this page is ${VERSION}, loaded before it was installed.`),
+          h('p.soft.measure', {}, 'The module already serves the new Manager; this page was loaded before it was installed.'),
           h('div.row', {}, h('button.button', { type: 'button', onclick: () => view.reload() }, 'Reload this page'))));
     case 'current':
       return h('div.card', {}, head('up to date'),
@@ -123,7 +123,7 @@ function updateCard(session, view, kind, available, installed) {
   const label = kind === 'firmware' ? 'Firmware' : 'Manager';
   const head = h('div.card-head', {},
     h('span', {}, label),
-    h('span.v', {}, update ? stepLabel(update) : available ? `${versionNumber(available)} available` : 'up to date'));
+    h('span.v', {}, update ? stepLabel(update) : available ? 'new version available' : 'up to date'));
 
   if (update) return h('div.card', {}, head, progressBody(update, view));
 
@@ -133,9 +133,9 @@ function updateCard(session, view, kind, available, installed) {
     h('div.card-body', {},
       available
         ? [
-            h('p.soft.measure', {}, `The module runs ${versionNumber(installed)}; the backend has ${versionNumber(available)}, signed for this module. Installing reboots it: sessions end, both drives lock, and it is unreachable for about 40 seconds. Nothing in the keychain changes.`),
+            h('p.soft.measure', {}, 'A new firmware is available, signed for this module. Installing reboots the module: sessions end, both drives lock, and it is unreachable for about 40 seconds. Nothing in the keychain changes.'),
             h('div.row', {},
-              h('button.button', { type: 'button', disabled: busyElsewhere || state.online !== true || null, onclick: () => view.install(kind, available) }, `Install ${label} ${versionNumber(available)}`)),
+              h('button.button', { type: 'button', disabled: busyElsewhere || state.online !== true || null, onclick: () => view.install(kind, available) }, `Install the ${label.toLowerCase()}`)),
           ]
         : h('p.soft', {}, state.online === false
             ? `The backend could not be asked whether there is a newer ${label.toLowerCase()}.`

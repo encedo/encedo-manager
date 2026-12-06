@@ -87,11 +87,11 @@ function software(session, view) {
   const KIND = { firmware: 'firmware', manager: 'Manager' };
   return h('div.stack-s', {},
     firmware || manager ? h('div.update-offer', { role: 'status' },
-      h('p', {}, [firmware ? `Firmware ${firmware}` : null, manager ? `Manager ${manager.version}` : null].filter(Boolean).join(' and '),
+      h('p', {}, [firmware ? 'A new firmware' : null, manager ? (firmware ? 'a new Manager' : 'A new Manager') : null].filter(Boolean).join(' and '),
         firmware && manager ? ' are available.' : ' is available.', ' Install before personalising.'),
       h('div.row', {},
-        firmware ? h('button.button.plain', { type: 'button', onclick: () => sw.install('firmware', firmware) }, `Install firmware ${firmware}`) : null,
-        manager ? h('button.button.plain', { type: 'button', onclick: () => sw.install('manager', manager) }, `Install Manager ${manager.version}`) : null)) : null,
+        firmware ? h('button.button.plain', { type: 'button', onclick: () => sw.install('firmware', firmware) }, 'Install the firmware') : null,
+        manager ? h('button.button.plain', { type: 'button', onclick: () => sw.install('manager', manager) }, 'Install the Manager') : null)) : null,
     sw.error ? h('p.error', { role: 'alert' }, sw.error) : null,
     sw.notice ? h('p.notice', { role: 'status' }, sw.notice) : null,
     sw.file

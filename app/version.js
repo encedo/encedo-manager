@@ -1,6 +1,6 @@
 // The one place the Manager's version is written. It shows in the masthead
 // of every screen and is what a bug report quotes; the module reports its own.
-export const VERSION = '2.0.7';
+export const VERSION = '2.0.8';
 export const PRODUCT = 'Encedo HEM Manager';
 // The short git hash the build came from (`+` when the tree had changes): build.mjs
 // and the playground's image write it over the marker; a checkout served as is shows

@@ -16,7 +16,7 @@ export function renderDrive(session, view) {
   return [
     pageHead('Secure drive', title, 'Unlocking hands a drive to the computer the module is plugged into, over USB. Read-only keeps the contents; read-write trusts that computer.'),
     view.error ? h('p.error', { role: 'alert' }, view.error) : null,
-    disks.length ? h('div.grid-2', {}, disks.map((d) => diskCard(d, view))) : null,
+    disks.length ? h('div.grid-2.disks', {}, disks.map((d) => diskCard(d, view))) : null,
     h('dl', { style: 'display: flex; flex-direction: column; max-width: 860px;' },
       h('div.item', {}, h('dt', {}, 'What unlocking costs'), h('dd', {}, 'While a drive is unlocked, its contents are as safe as the host. Lock it before you walk away; the module locks both on reboot.')),
       h('div.item', {}, h('dt', {}, 'Who can unlock'), h('dd', {}, 'A token for ', h('span.mono', {}, 'storage:disk0'), ' (read-only) or ', h('span.mono', {}, 'storage:disk0:rw'), '. Your password issues one; so does a paired phone.'))),

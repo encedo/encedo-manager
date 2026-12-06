@@ -11,8 +11,10 @@ export function renderShell(root, { session, config, route, content, modal = nul
   const host = session.urls.hem.replace(/^https?:\/\//, '');
   // DEV-534: a newer Manager on the release site, said on every screen
   const offer = session.managerOffer();
-  const managerNote = offer.state === 'offer' ? `Manager ${offer.latest.version} available`
-    : offer.state === 'reload' ? `Manager ${offer.latest.version} installed: reload this page` : null;
+  const managerNote = offer.state === 'offer' ? 'Manager update available'
+    : offer.state === 'reload' ? 'New Manager installed: reload this page' : null;
+  // a firmware the backend offers, said in the same place: on Overview alone it was missed (owner, 2026-12-06)
+  const firmwareNote = !state.playground && state.health?.newfws ? 'Firmware update available' : null;
   root.className = 'app';
   const name = state.config?.hostname || state.status?.hostname || host;
   render(root,
@@ -36,7 +38,8 @@ export function renderShell(root, { session, config, route, content, modal = nul
           state.online === false ? 'air-gapped' : null,   // only what is wrong is said
           state.mode === 'phone' ? 'signed in with the phone' : null,
         ].filter(Boolean).join(' · '),
-        managerNote ? [' · ', h('a', { href: '#/software', id: 'manager-update' }, managerNote)] : null)),
+        firmwareNote ? h('a.update-note', { href: '#/software', id: 'firmware-update' }, firmwareNote) : null,
+        managerNote ? h('a.update-note', { href: '#/software', id: 'manager-update' }, managerNote) : null)),
       content),
     modal);
 }

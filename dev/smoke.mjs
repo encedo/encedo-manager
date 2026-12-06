@@ -94,7 +94,7 @@ if (!(await waitFor(`document.body.textContent.includes('The password is not cor
 if (!(await evaluate(`document.querySelector('#remember').checked`))) await fail('the password tick should start ticked');
 await evaluate(`document.querySelector('#password').value = 'demo'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('overview did not render after sign-in');
-if (!(await waitFor(`document.body.textContent.includes('v2.5.0+mock available')`))) await fail('update flag missing on overview');
+if (!(await waitFor(`document.body.textContent.includes('· update available')`))) await fail('update flag missing on overview');
 await shot('smoke-overview.png');
 
 // 4. secure drive: unlock read-write, then lock
@@ -584,10 +584,11 @@ await evaluate(`location.hash = '#/'; true`);
 // 12. software: what runs and what is newer, then the firmware installed — the
 //     module reboots, the page waits for it and comes back on the new version
 await evaluate(`location.hash = '#/software'; true`);
-if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Firmware 2.5.0+mock and Manager 2.1.0+mock are ready to install.'`))) await fail('the software page did not render');
+if (!(await waitFor(`document.querySelector('h1')?.textContent === 'A new firmware and a new Manager are ready to install.'`))) await fail('the software page did not render');
 if (!(await evaluate(`document.body.textContent.includes('Encedo nGINE FW v1.3.0') && document.body.textContent.includes('Bootloader')`))) await fail('the versions are not shown');
+if (!(await evaluate(`document.querySelector('#firmware-update')?.textContent === 'Firmware update available'`))) await fail('the masthead does not say a firmware is offered');
 await shot('smoke-software.png');
-await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Install Firmware 2.5.0+mock').click(); true`);
+await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Install the firmware').click(); true`);
 if (!(await waitFor(`[...document.querySelectorAll('.card-head .v')].some(v => /uploading|verifying|installing|rebooting/.test(v.textContent))`))) await fail('the update did not start');
 if (!(await waitFor(`document.body.textContent.includes('Verify')`))) await fail('the steps are not listed');
 await shot('smoke-software-update.png');
@@ -595,19 +596,19 @@ if (!(await waitFor(`!!document.querySelector('#password')`, 30000))) await fail
 if (!(await waitFor(`document.body.textContent.includes('v2.5.0+mock')`))) await fail('the sign-in does not show the new firmware');
 await evaluate(`location.hash = '#/'; document.querySelector('#remember').checked = true; document.querySelector('#password').value = 'orbit walnut lantern meadow'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('could not sign in after the update');
-if (await evaluate(`document.body.textContent.includes('v2.5.0+mock available')`)) await fail('the overview still offers the firmware that is installed');
+if (await evaluate(`document.body.textContent.includes('· update available')`)) await fail('the overview still offers the firmware that is installed');
 
 // 13. the Manager from its release site (DEV-534): offered in the masthead,
 //     installed, the page reloads - and then knows the module already has it
 await evaluate(`location.hash = '#/software'; true`);
-if (!(await waitFor(`document.querySelector('#manager-update')?.textContent === 'Manager 2.1.0+mock available'`))) await fail('the masthead does not offer the Manager');
-await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Install Manager 2.1.0+mock').click(); true`);
+if (!(await waitFor(`document.querySelector('#manager-update')?.textContent === 'Manager update available'`))) await fail('the masthead does not offer the Manager');
+await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Install the Manager').click(); true`);
 if (!(await waitFor(`document.body.textContent.includes('This page reloads in a moment')`, 15000))) await fail('the Manager was not installed');
 await shot('smoke-software-manager.png');
 if (!(await waitFor(`!!document.querySelector('#password')`, 15000))) await fail('the page did not reload after the Manager install');
 await evaluate(`location.hash = '#/'; document.querySelector('#remember').checked = true; document.querySelector('#password').value = 'orbit walnut lantern meadow'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('could not sign in after the Manager install');
-if (!(await waitFor(`document.querySelector('#manager-update')?.textContent === 'Manager 2.1.0+mock installed: reload this page'`))) await fail('the page does not see that the module serves the new Manager');
+if (!(await waitFor(`document.querySelector('#manager-update')?.textContent === 'New Manager installed: reload this page'`))) await fail('the page does not see that the module serves the new Manager');
 
 const bad = logs.filter((l) => /EXCEPTION|error/i.test(l));
 if (bad.length) { console.log('console:', bad.join('\n')); await fail('page logged errors'); }

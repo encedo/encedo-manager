@@ -20,17 +20,18 @@ export function renderOverview(session) {
     : state.pairedCount != null ? String(state.pairedCount)
     : state.paired === true ? 'paired' : state.paired === false ? '0' : state.online ? '—' : 'unknown while offline';
   const newfws = state.playground ? null : health.newfws;   // a playground module takes no firmware
-  const firmware = newfws ? [`${v.fwv}`, h('span.muted', {}, ` · ${newfws} available`)] : v.fwv ?? '?';
+  // the backend names a new firmware by its signature, which says nothing to a person: only that one is there
+  const firmware = newfws ? [`${v.fwv}`, h('span.muted', {}, ' · update available')] : v.fwv ?? '?';
 
   const title = exposed.length
     ? (exposed.length === 1 ? 'One drive is on the host.' : 'Both drives are on the host.')
     : 'The module is sealed and reachable.';
   const ledeParts = [];
-  if (newfws) ledeParts.push(`Firmware ${newfws} is available.`);
+  if (newfws) ledeParts.push('A new firmware is available.');
   if (state.online === false) ledeParts.push('The Encedo backend is unreachable; the module works on its own.');
 
   const needs = [];
-  if (newfws) needs.push(['Firmware ' + newfws + ' is available', 'Installing reboots the module and locks both drives.', 'Software', href(ROUTES.find((r) => r.id === 'software')), '']);
+  if (newfws) needs.push(['A new firmware is available', 'Installing reboots the module and locks both drives.', 'Software', href(ROUTES.find((r) => r.id === 'software')), '']);
   for (const d of exposed) needs.push([`disk${d.index} is unlocked ${d.state === 'rw' ? 'read-write' : 'read-only'}`, 'Lock it when the host is done with it.', 'Secure drive', href(ROUTES.find((r) => r.id === 'drive')), 'exposed']);
 
   return [

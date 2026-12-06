@@ -61,8 +61,15 @@ h2 { font-size: 18px; font-weight: 620; letter-spacing: -.008em; }
 .row { display: flex; flex-wrap: wrap; gap: 12px 14px; align-items: center; }
 .between { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+/* the drive cards side by side: one height, the buttons on one line whatever the text above them */
+.grid-2.disks { align-items: stretch; }
+.grid-2.disks > .card { display: flex; flex-direction: column; }
+.grid-2.disks > .card > .card-body { flex: 1; }
+.grid-2.disks > .card > .card-body > .row:last-child { margin-top: auto; }
 .measure { max-width: 66ch; }
 .masthead { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; flex-wrap: wrap; font-family: var(--mono); font-size: 12px; letter-spacing: .04em; color: var(--muted); }
+.masthead .update-note { display: inline-block; margin-left: 10px; padding: 2px 9px; border: 1px solid var(--sealed-line); border-radius: 4px; background: var(--sealed-soft); color: var(--sealed); text-decoration: none; }
+.masthead .update-note:hover { text-decoration: underline; }
 .masthead b { color: var(--ink); font-weight: 500; letter-spacing: .02em; }
 .note { font-family: var(--mono); font-size: 12px; line-height: 1.7; color: var(--muted); }
 
