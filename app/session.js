@@ -15,12 +15,14 @@ export const SIGNIN_EXP = 3600;
 export class Session extends EventTarget {
   #phoneRequest = null;      // the phone request in flight, so two never overlap
   #authRequest = null;       // the password question in flight, likewise
+  #fwoffer = null;           // a test aid (?fwoffer=): the check-in is made to offer this firmware, see #offer
   #masterToken = null;       // the token the 24 words made: the cache may hand out a password one for the same scope
   #releases;                 // DEV-534: where the Manager's own releases are, and how to read them
 
-  constructor({ hem, broker, service = false, servedByModule = false, releases = RELEASES, attest = DEFAULT_ATTEST }, { HEMClass = HEM, fetchImpl = (...a) => globalThis.fetch(...a), publishers = UI_PUBLISHERS } = {}) {
+  constructor({ hem, broker, service = false, servedByModule = false, releases = RELEASES, attest = DEFAULT_ATTEST, fwoffer = null }, { HEMClass = HEM, fetchImpl = (...a) => globalThis.fetch(...a), publishers = UI_PUBLISHERS } = {}) {
     super();
     this.urls = { hem, broker, attest };
+    this.#fwoffer = fwoffer;
     this.#releases = { url: releases, servedByModule, fetchImpl, publishers };
     // DEV-532: the SDK does no sign-in (password, 24 words) and no personalisation over
     // plain http unless told to. The Manager tells it to only for a service visit
@@ -92,6 +94,18 @@ export class Session extends EventTarget {
   }
 
   /**
+   * A test aid (?fwoffer=same, or a firmware's fws): the check-in answer is made to
+   * offer that firmware, so the offer and the install can be tried with the firmware
+   * the module already runs. Only what the page shows changes: the module's own
+   * check-in, and the download from the backend, are the real ones.
+   */
+  #offer(health) {
+    if (!this.#fwoffer || !health) return health;
+    const fws = this.#fwoffer === 'same' ? this.state.version?.fws : this.#fwoffer;
+    return fws ? { ...health, newfws: fws } : health;
+  }
+
+  /**
    * After the module answered: read its status, try the check-in, and ask the
    * broker whether a phone is paired. A broker that does not answer leaves the
    * session usable — password sign-in and everything on the module still work.
@@ -100,7 +114,7 @@ export class Session extends EventTarget {
     const status = await this.hem.getStatus({ timeoutMs: 5000 });
     let health = null, online = false, paired = null, checkedInAt = null;
     try {
-      health = await this.hem.hemCheckin();
+      health = this.#offer(await this.hem.hemCheckin());
       online = true;
       checkedInAt = Date.now();
     } catch (e) {
@@ -121,7 +135,7 @@ export class Session extends EventTarget {
    */
   async checkIn() {
     try {
-      const health = await this.hem.hemCheckin();
+      const health = this.#offer(await this.hem.hemCheckin());
       this.#set({ health, online: true, checkedInAt: Date.now(), lastError: null });
       return health;
     } catch (e) {

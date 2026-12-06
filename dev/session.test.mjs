@@ -1489,3 +1489,24 @@ test('isEmail: what a name of your own is registered to', () => {
   for (const ok of ['ann@example.com', 'a.b+c@mail.example.co.uk']) assert.ok(isEmail(ok), ok);
   for (const bad of ['', 'ann', 'ann@', '@example.com', 'ann@example', 'ann @example.com', 'a@b@c.com']) assert.ok(!isEmail(bad), bad);
 });
+
+test('?fwoffer=same: the check-in offers the firmware the module runs, and only then', async () => {
+  const own = await ownModule();
+  try {
+    const plain = new Session(own.urls);
+    await plain.waitForDevice({ intervalMs: 10 });
+    await plain.prepare();
+    const s = new Session({ ...own.urls, fwoffer: 'same' });
+    await s.waitForDevice({ intervalMs: 10 });
+    await s.prepare();
+    assert.ok(s.state.version.fws);
+    assert.equal(s.state.health.newfws, s.state.version.fws, 'the offer is the firmware it runs');
+    assert.notEqual(plain.state.health.newfws, s.state.version.fws, 'without the switch the backend says what it says');
+    const given = new Session({ ...own.urls, fwoffer: 'Zm9yIGEgdGVzdA==' });
+    await given.waitForDevice({ intervalMs: 10 });
+    await given.prepare();
+    assert.equal(given.state.health.newfws, 'Zm9yIGEgdGVzdA==');
+  } finally {
+    own.server.close();
+  }
+});

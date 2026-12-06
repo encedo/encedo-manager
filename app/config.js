@@ -13,6 +13,8 @@
 //                (DEV-534): honoured for a module on this machine (the mock) only,
 //                never remembered.
 //   ?attest=http://localhost:8080/mockattest   the attestation service, likewise for the mock only
+//   ?fwoffer=same   a test aid: the check-in offers the firmware the module runs (or ?fwoffer=<fws>
+//                a given one), to try the offer and the install; never remembered
 
 import { RELEASES } from './release.js';
 
@@ -43,10 +45,11 @@ export function resolveConfig(loc = globalThis.location, storage = safeStorage()
   const servedByModule = sameOrigin(url, loc);
   const releases = (isLoopback(url) && params.get('releases')?.trim()) || RELEASES;
   const attest = (isLoopback(url) && params.get('attest')?.trim()) || DEFAULT_ATTEST;
+  const fwoffer = params.get('fwoffer')?.trim() || null;   // not remembered
   const where = LOCAL_HOSTS.has(loc?.hostname) ? 'dev server' : servedByModule ? 'served by the module' : 'hosted';
   return {
     hem: url, broker: broker.replace(/\/+$/, ''), servedFromDevice: servedFromDevice(loc), service,
-    servedByModule, releases: releases.replace(/\/+$/, ''), attest: attest.replace(/\/+$/, ''), where,
+    servedByModule, releases: releases.replace(/\/+$/, ''), attest: attest.replace(/\/+$/, ''), fwoffer, where,
   };
 }
 
