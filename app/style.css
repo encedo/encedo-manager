@@ -469,3 +469,8 @@ table.kv td { vertical-align: baseline; overflow-wrap: anywhere; }
 .veil:has(.w-entry) { align-items: flex-start; padding-top: max(24px, 8vh); overflow-y: auto; }
 
 .step-t { font: 12px var(--mono); color: var(--muted); margin-left: 8px; font-variant-numeric: tabular-nums; }
+
+/* Paired phones: the Test button's result under the row */
+.test-res { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.test-code { font-family: var(--mono); font-size: 24px; letter-spacing: .1em; color: var(--sealed); }
+td.actions .button + .button { margin-left: 8px; }

@@ -674,6 +674,15 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
     if (p.startsWith('/mockbroker/notify/event/') && method === 'DELETE') return [200, { deleted: true }];
     // as api.encedo.com: a module with no phone has no list at all (404), not an empty one
     if (p === '/mockbroker/notify/subscribers/list') return state.subscribers.length ? [200, state.subscribers] : [404, { error: 'no subscribers' }];
+    // the connection test: eight digits to one phone, once a minute each (as the real broker)
+    if (p === '/mockbroker/notify/subscribers/test') {
+      if (!/^[0-9]{8}$/.test(body.code ?? '')) return [400, {}];
+      if (!state.subscribers.some((s) => s.pid === body.pid)) return [404, { e: 'pid' }];
+      state.tests ??= {};
+      if (Date.now() - (state.tests[body.pid]?.at ?? 0) < 60_000) return [429, {}];
+      state.tests[body.pid] = { code: body.code, at: Date.now() };
+      return [200, { sent: true }];
+    }
     if (p === '/mockbroker/notify/subscribers/delete') {
       const before = state.subscribers.length;
       state.subscribers = state.subscribers.filter((s) => s.pid !== body.pid);

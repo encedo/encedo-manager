@@ -41,19 +41,21 @@ function phonesCard(session, phones, view, loading) {
     h('div.card-head', {}, h('span', {}, 'Paired'), h('span.v', {}, loading ? 'reading' : `${phones.length} phone${phones.length === 1 ? '' : 's'}`)),
     phones.length
       ? h('div.table-wrap', {}, h('table.fixed', {},
-          colgroup(['34%', '16%', '36%', '14%']),
+          colgroup(['30%', '14%', '32%', '24%']),
           h('thead', {}, h('tr', {}, ['Phone', 'Paired', 'Where it is'].map((c) => h('th', {}, c)), h('th', {}))),
-          h('tbody', {}, phones.flatMap((p) => [row(p, view), view.confirmUnpair === p.pid ? confirmRow(p, view) : null]))))
+          h('tbody', {}, phones.flatMap((p) => [row(p, view), view.confirmUnpair === p.pid ? confirmRow(p, view) : view.tests[p.pid] && !view.tests[p.pid].busy ? testRow(view.tests[p.pid]) : null]))))
       : h('div.card-body', {}, h('p.soft', {}, loading ? 'The keychain is being read; the phones are in it.' : 'None yet. Pair one below, and phone sign-in is offered first from then on.')),
     h('p.status-note', {},
       state.online === false
         ? 'The Encedo backend is unreachable, so the broker could not be asked which phones it still routes to. What is listed comes from the keychain alone.'
-        : 'Phone sign-in is offered first while at least one phone is paired. The password always works.'));
+        : 'Phone sign-in is offered first while at least one phone is paired. The password always works. Test sends one phone a push with eight digits; nothing is asked of it.'));
 }
 
 function row(p, view) {
   const asked = view.confirmUnpair === p.pid;
-  return h(`tr${asked ? '.open' : ''}`, {},
+  const test = view.tests[p.pid];
+  const open = asked || (test && !test.busy);
+  return h(`tr${open ? '.open' : ''}`, {},
     h('td', {},
       h('b', { style: 'font-weight: 600;' }, p.label || '(no name)'),
       h('br'),
@@ -61,7 +63,19 @@ function row(p, view) {
     h('td', {}, p.created ? formatDate(p.created) : '—'),
     whereCell(p),
     h('td.actions', {},
+      // only a phone the broker routes to can be sent a push
+      p.atBroker === true && !asked ? h('button.button.small.plain', { type: 'button', disabled: view.busy || test?.busy || null, onclick: () => view.test(p.pid) }, test?.busy ? 'Sending…' : 'Test') : null,
       h('button.button.small.plain', { type: 'button', disabled: view.busy || null, onclick: () => (asked ? view.cancelUnpair() : view.askUnpair(p.pid)) }, asked ? 'Keep it' : 'Unpair')));
+}
+
+/** What the Test button got: the eight digits the phone should show, or why nothing was sent. */
+function testRow(t) {
+  const time = (ms) => new Date(ms).toTimeString().slice(0, 5);
+  return h('tr.detail', {}, h('td', { colspan: '4' },
+    h('div.detail-body', { style: 'gap: 10px;' }, t.error
+      ? h('p.risk', { role: 'alert', style: 'margin: 0;' }, t.error)
+      : [h('div.test-res', { role: 'status' }, h('span.soft', {}, `Sent at ${time(t.at)}. The phone should show`), h('span.test-code', {}, `${t.code.slice(0, 4)} ${t.code.slice(4)}`)),
+         h('p.soft.measure', { style: 'font-size: 14px;' }, 'If nothing appears within a minute, the push did not reach the phone: check that the Authenticator may show notifications and that the phone is online.')])));
 }
 
 /** Where the pairing lives, and whether both halves agree. */

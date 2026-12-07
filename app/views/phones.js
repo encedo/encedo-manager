@@ -7,6 +7,7 @@ export function createPhonesView({ session, paint, keychain }) {
   const view = {
     pairing: null,            // { qrText, payload, deadline, cancel, code, decide } while a QR is up
     confirmUnpair: null,      // pid the unpair button is waiting on
+    tests: {},                // pid -> { busy } | { code, at } | { error } from the Test button
     busy: null,
     error: null,
     notice: null,
@@ -50,6 +51,14 @@ export function createPhonesView({ session, paint, keychain }) {
     askUnpair(pid) { Object.assign(view, { confirmUnpair: pid, error: null, notice: null }); paint(); },
     cancelUnpair() { view.confirmUnpair = null; paint(); },
 
+    /** Eight digits pushed to one phone; the result stays under its row. */
+    async test(pid) {
+      view.tests[pid] = { busy: true };
+      paint();
+      try { view.tests[pid] = await session.testPhone(pid); } catch (e) { view.tests[pid] = { error: e?.code?.startsWith('test_') ? e.message : describeError(e) }; }
+      paint();
+    },
+
     anyway: null,             // { phone, error } while the person is asked whether to go on without the broker
 
     async unpair(phone, { skipBroker = false } = {}) {
@@ -89,7 +98,7 @@ export function createPhonesView({ session, paint, keychain }) {
 
     reset() {
       view.pairing?.cancel();
-      Object.assign(view, { pairing: null, confirmUnpair: null, anyway: null, busy: null, loading: false, error: null, notice: null });
+      Object.assign(view, { pairing: null, confirmUnpair: null, anyway: null, busy: null, loading: false, error: null, notice: null, tests: {} });
     },
   };
   return view;

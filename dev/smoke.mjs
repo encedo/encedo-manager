@@ -317,7 +317,14 @@ await shot('smoke-phones-code.png');
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Yes, the same').click(); true`);
 if (!(await waitFor(`document.body.textContent.includes('Paired. The phone is a key in the keychain now')`, 15000))) await fail('the mock phone did not pair');
 if (!(await waitFor(`document.querySelector('h1')?.textContent === '3 phones can answer for you.'`))) await fail('the new phone is not listed');
+// the connection test: eight digits under the row; a second one within the minute is refused
+if (await evaluate(`[...document.querySelectorAll('tbody tr:not(.detail)')].find(r => r.textContent.includes('Keychain only'))?.textContent.includes('Test')`)) await fail('a phone the broker does not route to offers a test');
 await evaluate(`[...document.querySelectorAll('tbody tr:not(.detail)')][0].querySelector('td.actions button').click(); true`);
+if (!(await waitFor(`/^\\d{4} \\d{4}$/.test(document.querySelector('.test-code')?.textContent ?? '')`))) await fail('the test did not show the eight digits');
+await shot('smoke-phones-test.png');
+await evaluate(`[...document.querySelectorAll('tbody tr:not(.detail)')][0].querySelector('td.actions button').click(); true`);
+if (!(await waitFor(`document.body.textContent.includes('one test a minute per phone')`))) await fail('a second test within the minute was not refused');
+await evaluate(`[...document.querySelectorAll('tbody tr:not(.detail)')][0].querySelector('td.actions button:last-child').click(); true`);
 if (!(await waitFor(`!!document.querySelector('tr.detail')`))) await fail('unpair did not ask first');
 await shot('smoke-phones.png');
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.startsWith('Unpair Ann')).click(); true`);
@@ -612,5 +619,5 @@ if (!(await waitFor(`document.querySelector('#manager-update')?.textContent === 
 
 const bad = logs.filter((l) => /EXCEPTION|error/i.test(l));
 if (bad.length) { console.log('console:', bad.join('\n')); await fail('page logged errors'); }
-console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/unpair/do it anyway on a broker 4xx), hardware (CC mode/software and attestation folded, CIDs, attested/health check/tokens/reboot guard), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/name, policy, self-tests and drives at the foot, to read/wipe guard/password change under the floor), sign-out, the 24 words typed against the list (four letters, paste, checksum), phone sign-in with per-scope requests, wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
+console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/test push/unpair/do it anyway on a broker 4xx), hardware (CC mode/software and attestation folded, CIDs, attested/health check/tokens/reboot guard), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/name, policy, self-tests and drives at the foot, to read/wipe guard/password change under the floor), sign-out, the 24 words typed against the list (four letters, paste, checksum), phone sign-in with per-scope requests, wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
 await cleanup();

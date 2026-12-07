@@ -566,6 +566,26 @@ export class Session extends EventTarget {
     return done;
   }
 
+  /**
+   * A connection test (owner, 2026-12-07): the broker pushes eight digits to one
+   * phone and the Authenticator shows them. Resolves { code, at } once FCM took
+   * it; what went wrong comes back as a HemError with a sentence a person can act on.
+   */
+  async testPhone(pid) {
+    if (!this.state.online) throw new HemError('The Encedo backend is unreachable', { code: 'broker_error' });
+    try {
+      const { code } = await this.hem.testExtAuth(undefined, pid);
+      return { code, at: Date.now() };
+    } catch (e) {
+      const say = (m, code) => new HemError(m, { code, status: e.status });
+      if (e?.code === 'http_409') throw say('Not sent. The push service no longer knows this phone: the app was removed or reinstalled. Unpair it and pair it again.', 'test_token');
+      if (e?.code === 'http_429') throw say('Not sent: one test a minute per phone. Try again shortly.', 'test_wait');
+      if (e?.code === 'http_404' || e?.code === 'http_406') throw say('Not sent. The broker does not route to this phone.', 'test_unknown');
+      if (e?.code === 'http_502') throw say('Not sent. The push service did not take it; try again in a minute.', 'test_fcm');
+      throw e;
+    }
+  }
+
   // -- software --------------------------------------------------------------------
 
   /**
