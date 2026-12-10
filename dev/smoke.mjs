@@ -524,6 +524,26 @@ await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent
 if (!(await waitFor(`!!document.querySelector('.card.asking')`))) await fail('the unlock did not ask the phone');
 await evaluate(`document.querySelector('.card.asking button').click(); true`);
 if (!(await waitFor(`!document.querySelector('.card.asking') && document.body.textContent.includes('Cancelled.')`))) await fail('cancelling the request did not say so');
+// a request on the phone answered with the password instead (owner, 2026-12-10)
+await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Unlock read-write').click(); true`);
+if (!(await waitFor(`!!document.querySelector('#asking-password')`))) await fail('the phone request offers no password');
+await evaluate(`document.querySelector('#asking-password').click(); true`);
+if (!(await waitFor(`document.querySelector('.veil h1')?.textContent === 'Allow this?' && document.body.textContent.includes('unlock disk0 read-write')`))) await fail('"Use password instead" did not ask for the password');
+await evaluate(`document.querySelector('#scope-password').value = '${NEW_PW}'; document.querySelector('.veil form').requestSubmit(); true`);
+if (!(await waitFor(`!document.querySelector('.veil') && !document.body.textContent.includes('Two drives, all sealed.')`, 10000))) await fail('the drive did not unlock with the password');
+await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Lock').click(); true`);   // the lock asks for storage:disk0 again: the phone
+if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Two drives, all sealed.'`, 15000))) await fail('the drive did not lock again');
+// the phones take the password: the module refuses a phone's token for them (role U)
+await evaluate(`location.hash = '#/phones'; true`);
+if (!(await waitFor(`document.querySelector('.veil h1')?.textContent === 'Allow this?' && document.body.textContent.includes('a phone does not manage phones')`, 15000))) await fail('the phones did not ask for the password, saying why');
+await shot('smoke-phones-password.png');
+await evaluate(`document.querySelector('#scope-password').value = '${NEW_PW}'; document.querySelector('.veil form').requestSubmit(); true`);
+if (!(await waitFor(`!document.querySelector('.veil') && / can answer for you\.$/.test(document.querySelector('h1')?.textContent ?? '') && !document.body.textContent.includes('The module did not allow this')`, 15000))) await fail('the phones did not list after the password');
+// and the session goes over to the password from the sidebar
+await evaluate(`document.querySelector('#use-password').click(); true`);
+if (!(await waitFor(`document.querySelector('.veil h1')?.textContent === 'Use the password?'`))) await fail('"Use the password" did not ask');
+await evaluate(`document.querySelector('#scope-password').value = '${NEW_PW}'; document.querySelector('.veil form').requestSubmit(); true`);
+if (!(await waitFor(`!document.querySelector('.veil') && !document.body.textContent.includes('signed in with the phone') && !document.querySelector('#use-password')`, 10000))) await fail('the session did not go over to the password');
 await evaluate(`[...document.querySelectorAll('a')].find(a => a.textContent === 'Sign out').click(); true`);
 if (!(await waitFor(`!!document.querySelector('#password')`))) await fail('sign out did not return to the form');
 
@@ -619,5 +639,5 @@ if (!(await waitFor(`document.querySelector('#manager-update')?.textContent === 
 
 const bad = logs.filter((l) => /EXCEPTION|error/i.test(l));
 if (bad.length) { console.log('console:', bad.join('\n')); await fail('page logged errors'); }
-console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/test push/unpair/do it anyway on a broker 4xx), hardware (CC mode/software and attestation folded, CIDs, attested/health check/tokens/reboot guard), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/name, policy, self-tests and drives at the foot, to read/wipe guard/password change under the floor), sign-out, the 24 words typed against the list (four letters, paste, checksum), phone sign-in with per-scope requests, wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
+console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/test push/unpair/do it anyway on a broker 4xx), hardware (CC mode/software and attestation folded, CIDs, attested/health check/tokens/reboot guard), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/name, policy, self-tests and drives at the foot, to read/wipe guard/password change under the floor), sign-out, the 24 words typed against the list (four letters, paste, checksum), phone sign-in with per-scope requests (the password instead of the phone, the phones on the password, the session over to the password), wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
 await cleanup();

@@ -6,7 +6,7 @@ import { createServer, MASTER_WORDS, PHONE_PIDS, NEW_FIRMWARE, NEW_MANAGER, MANA
 import { compareVersions, readLatest, checkBundle, managerOffer, UI_PUBLISHERS, RELEASES } from '../app/release.js';
 import {
   Session, parseStorage, formatBytes, describeError, describeScope, formatDate,
-  isUnpersonalised, storageMode, parseStorageMode, gbToSectors, sectorsToGb, isPrefix, isPlayground, pairLink, versionNumber, SIGNIN_SCOPE,
+  isUnpersonalised, storageMode, parseStorageMode, gbToSectors, sectorsToGb, isPrefix, isPlayground, pairLink, versionNumber, SIGNIN_SCOPE, USER_SCOPE,
   describeKey, asciiText, parseKeyBytes, buildShareCode, shareCodeText, parseShareCode,
   toB64Text, asB64Field, asLabel, isAsciiLabel, bytesToB64, b64ByteLength, textByteLength,
   DESCR_BYTES, LABEL_CHARS, originAllows, checkOrigin, defaultOrigin, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, ipProblem, isOwnDomain, isEmail, certificateDer, toPem,
@@ -294,6 +294,59 @@ test('two operations that need different scopes ask the phone one after the othe
   assert.deepEqual(order, ['keymgmt:list', 'logger:get']);
   assert.ok(s.state.keys.length > 0);
   assert.ok(s.state.logs.ids.length > 0);
+});
+
+test('signed in with the phone: the phones and the settings take the password, a phone request can turn into one, and the session can go over to it (owner, 2026-12-10)', async () => {
+  const s = new Session(urls());
+  await s.waitForDevice({ intervalMs: 10 });
+  await s.prepare();
+  await s.signInWithPhone();
+  const until = async (ok) => { for (let i = 0; i < 300 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(ok()); };
+
+  // The module refuses the phone's token for its phones (role U): the password is asked, saying why.
+  const listing = s.refreshPhones();
+  await until(() => s.state.asking);
+  assert.equal(s.state.asking.kind, 'password');
+  assert.equal(s.state.asking.why, 'user');
+  assert.deepEqual(s.state.asking.scope, USER_SCOPE);
+  assert.equal(describeScope(USER_SCOPE), 'change the settings and pair a phone');
+  s.state.asking.submit('demo');
+  assert.ok((await listing).length > 0);
+  assert.equal(s.state.mode, 'phone', 'still a phone session');
+
+  // That token serves the settings and the test too: nothing more is asked.
+  let asked = 0;
+  const count = () => { if (s.state.asking) asked++; };
+  s.addEventListener('change', count);
+  await s.saveConfig({ user: 'Ann' });
+  assert.equal(asked, 0);
+  s.removeEventListener('change', count);
+
+  // A request on the phone can be answered with the password instead.
+  const gen = s.token('keymgmt:gen');
+  await until(() => s.state.asking?.kind === 'phone');
+  s.state.asking.usePassword();
+  await until(() => s.state.asking?.kind === 'password');
+  assert.equal(s.state.asking.scope, 'keymgmt:gen');
+  assert.equal(s.state.asking.why, null);
+  s.state.asking.submit('demo');
+  assert.ok(await gen);
+  assert.equal(s.state.mode, 'phone');
+
+  // And the whole session can go over to the password: the phone's tokens are dropped.
+  const going = s.switchToPassword();
+  await until(() => s.state.asking?.why === 'switch');
+  s.state.asking.submit('demo');
+  await going;
+  assert.equal(s.state.mode, 'password');
+  assert.deepEqual(s.tokens().map((t) => t.scope), [SIGNIN_SCOPE], 'only the password token is left');
+  const logs = s.token('logger:get');
+  await until(() => s.state.asking);
+  assert.equal(s.state.asking.kind, 'password', 'what follows asks the password, not the phone');
+  s.state.asking.cancel();
+  await assert.rejects(logs, (e) => e.code === 'aborted');
+
+  assert.match(describeError(new HemError('x', { code: 'http_403' })), /Use the password/);
 });
 
 test('air-gapped: no broker, still signs in with the password', async () => {

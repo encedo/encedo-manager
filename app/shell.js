@@ -28,6 +28,9 @@ export function renderShell(root, { session, config, route, content, modal = nul
         // the address only when it is not the name; DEV-534: a page hosted elsewhere is not 'served by the module'
         h('span', {}, name === host ? config.where : `${host} · ${config.where}`),
         h('span', {}, `${state.config?.user ?? 'signed in'} · `,
+          // signed in with the phone, a way to the password at any time (owner, 2026-12-10)
+          state.mode === 'phone' ? h('a', { href: '#', id: 'use-password', onclick: (e) => { e.preventDefault(); session.switchToPassword().catch(() => {}); } }, 'Use the password') : null,
+          state.mode === 'phone' ? ' · ' : null,
           h('a', { href: '#', onclick: (e) => { e.preventDefault(); session.signOut(); } }, 'Sign out')))),
     h('main.main', {},
       plainHttpBanner(state),   // DEV-532
@@ -66,15 +69,21 @@ function passwordModal(asking) {
   const submit = (ev) => { ev.preventDefault(); if (pw.value) asking.submit(pw.value, keep.checked); };
   return veil('password-title',
     h('form', { onsubmit: submit },
-      h('div.card-head', {}, h('span', {}, 'Your password'), h('span.v', {}, asking.scope)),
+      h('div.card-head', {}, h('span', {}, 'Your password'), h('span.v', {}, [asking.scope].flat().join(' '))),
       h('div.card-body', {},
         h('div.stack-s', {},
           h('p.eyebrow', {}, 'Authorise'),
-          h('h1', { id: 'password-title' }, 'Allow this?'),
-          h('p.soft', { style: 'font-size: 15.5px;' },
-            'The module wants your approval to ',
-            h('b', { style: 'font-weight: 600; color: var(--ink);' }, describeScope(asking.scope)),
-            '. Your password stays in this browser: it derives a key here, and the module sees a signed challenge.')),
+          h('h1', { id: 'password-title' }, asking.why === 'switch' ? 'Use the password?' : 'Allow this?'),
+          asking.why === 'switch'
+            ? h('p.soft', { style: 'font-size: 15.5px;' },
+              'From here on the password authorises what you do, not the phone. Your password stays in this browser: it derives a key here, and the module sees a signed challenge.')
+            : h('p.soft', { style: 'font-size: 15.5px;' },
+              'The module wants your approval to ',
+              h('b', { style: 'font-weight: 600; color: var(--ink);' }, describeScope(asking.scope)),
+              '. Your password stays in this browser: it derives a key here, and the module sees a signed challenge.'),
+          asking.why === 'user'
+            ? h('p.soft', { style: 'font-size: 15.5px;' }, 'You signed in with the phone, but the module takes only the password for its settings and its phones: a phone does not manage phones.')
+            : null),
         h('div.field', {}, h('label', { for: 'scope-password' }, 'Password'), pwBox),
         h('label.tick', { for: 'scope-remember' }, keep, h('span', {}, 'Do not ask again this session')),
         h('div.row', {},
@@ -96,6 +105,7 @@ function phoneModal(asking) {
           '. The request is on the phones paired with it. Approve it on one of them and this page carries on; decline it there, or cancel here, and nothing happens.')),
       h('div.row', {},
         h('button.button.plain', { type: 'button', autofocus: true, onclick: () => asking.cancel() }, 'Cancel'),
+        h('button.button.plain', { type: 'button', id: 'asking-password', onclick: () => asking.usePassword() }, 'Use password instead'),
         h('span.mono.muted', { style: 'font-size: 12px;' }, asking.scope))));
 }
 

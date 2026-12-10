@@ -11,6 +11,15 @@ import { VERSION } from './version.js';
 
 export const SIGNIN_SCOPE = 'system:config';
 export const SIGNIN_EXP = 3600;
+/**
+ * The token the module wants from the user and from nobody else: its settings
+ * (POST /api/system/config, role U or M) and its phones (auth/ext/init, validate,
+ * mac: role U). A token the phone approved names the app, not U, and is refused
+ * with 403 - a phone does not manage phones. Signed in with the phone, these ask
+ * for the password; the phone never holds this pair of scopes, so the cache cannot
+ * hand its token out for them.
+ */
+export const USER_SCOPE = ['system:config', 'auth:ext:pair'];
 
 export class Session extends EventTarget {
   #phoneRequest = null;      // the phone request in flight, so two never overlap
@@ -234,8 +243,35 @@ export class Session extends EventTarget {
   async token(scope, opts = {}) {
     if (this.state.phase !== 'signed-in') throw new HemError('Not signed in', { code: 'not_signed_in' });
     await this.#ensureClock();
-    if (this.state.mode === 'password') return this.askPassword(scope);
+    // a password the person told this session to keep answers for the phone too
+    if (this.state.mode === 'password' || this.state.remember) return this.askPassword(scope);
     return this.askPhone(scope, opts);
+  }
+
+  /**
+   * A token the module takes from the user only (see USER_SCOPE). With the
+   * password it is the SDK's usual pick; with the phone the password is asked
+   * for, saying why. `master`: the 24 words' token will do as well (the settings,
+   * not the phones), when the settings were unlocked with them.
+   */
+  async #userToken({ master = false } = {}) {
+    if (this.state.mode !== 'phone') return undefined;
+    if (master && this.state.master && this.#masterToken && (jwtParse(this.#masterToken)?.exp ?? 0) > Date.now() / 1000 + 10) return this.#masterToken;
+    return this.askPassword(USER_SCOPE, { why: 'user' });
+  }
+
+  /**
+   * Signed in with the phone, carry on with the password (owner, 2026-12-10): the
+   * phone's tokens are dropped, since the cache would hand them out before a
+   * password one, and from here on the session is a password session.
+   */
+  async switchToPassword() {
+    if (this.state.phase !== 'signed-in' || this.state.mode !== 'phone') return;
+    this.hem.clearCache();
+    this.#masterToken = null;
+    this.#set({ master: false });
+    await this.askPassword(SIGNIN_SCOPE, { why: 'switch' });
+    this.#set({ mode: 'password' });
   }
 
   /**
@@ -261,14 +297,14 @@ export class Session extends EventTarget {
    * person is asked for it, for this operation, with what it is for spelled
    * out — `state.asking` carries the question and the page draws it.
    */
-  async askPassword(scope) {
+  async askPassword(scope, { why = null } = {}) {
     try {
       return await this.hem.authorizePassword(null, scope);       // cached token, or a remembered key
     } catch (e) {
       if (!(e instanceof HemError) || e.code !== 'auth_password_required') throw e;
     }
-    while (this.#authRequest) await this.#authRequest.catch(() => {});
-    const run = this.#askPasswordOnce(scope);
+    await this.#oneQuestion();
+    const run = this.#askPasswordOnce(scope, why);
     this.#authRequest = run;
     try {
       return await run;
@@ -277,11 +313,21 @@ export class Session extends EventTarget {
     }
   }
 
-  #askPasswordOnce(scope) {
+  /**
+   * One question on screen at a time, the password's or the phone's: both are
+   * drawn from `state.asking`, so a second one would cover the first and leave
+   * it unanswerable (signed in with the phone, a page can need both at once).
+   */
+  async #oneQuestion() {
+    for (let busy; (busy = this.#authRequest ?? this.#phoneRequest);) await busy.catch(() => {});
+  }
+
+  #askPasswordOnce(scope, why = null) {
     return new Promise((resolve, reject) => {
       const asking = {
         kind: 'password',
         scope,
+        why,                    // 'user': the module takes only the password for it; 'switch': the phone is put aside
         since: Date.now(),
         // Answering it: the password, and whether to stop being asked.
         submit: (password, remember = false) => {
@@ -309,7 +355,7 @@ export class Session extends EventTarget {
   async askPhone(scope, opts = {}) {
     // One at a time: a second scope waits rather than putting a second request
     // on a phone that is already showing one.
-    while (this.#phoneRequest) await this.#phoneRequest.catch(() => {});
+    await this.#oneQuestion();
     const run = this.#askPhoneOnce(scope, opts);
     this.#phoneRequest = run;
     try {
@@ -322,7 +368,7 @@ export class Session extends EventTarget {
   async #askPhoneOnce(scope, { pollTimeout = 180_000, signal = null, ...opts }) {
     const ctl = new AbortController();
     signal?.addEventListener('abort', () => ctl.abort(), { once: true });
-    let done;
+    let done, toPassword = false;
     // `onEvent` fires when the SDK has actually put a request on the broker —
     // that is the moment a phone starts ringing, and the only moment worth
     // covering the page for. A token the SDK still holds never gets that far,
@@ -331,8 +377,11 @@ export class Session extends EventTarget {
     // clock rather than the module's, is how a module whose clock is behind
     // ends up asking the phone for something it had already been given.
     const asking = {
+      kind: 'phone',          // main.js ticks the seconds down for this kind only
       scope, since: Date.now(), until: Date.now() + pollTimeout,
       cancel: () => ctl.abort(),
+      // the password for this one instead (owner, 2026-12-10): the request on the phone is withdrawn
+      usePassword: () => { toPassword = true; ctl.abort(); },
       get done() { return done; },
     };
     done = this.hem.authorizeRemote(scope, {
@@ -341,6 +390,10 @@ export class Session extends EventTarget {
     });
     try {
       return await done;
+    } catch (e) {
+      if (!toPassword || !(e instanceof HemError) || e.code !== 'aborted') throw e;
+      this.#set({ asking: null });
+      return this.#askPasswordOnce(scope);   // straight away: this request still holds the queue
     } finally {
       if (this.state.asking === asking) this.#set({ asking: null });
     }
@@ -511,7 +564,7 @@ export class Session extends EventTarget {
     if (!this.state.online) return this.state.phones;
     let phones;
     // The broker answers 404 for a module that has never had a phone (a fresh one, 2026-12-06): no list is none.
-    try { phones = await this.hem.listExtAuth(); } catch (e) { if (e instanceof HemError && e.code === 'http_404') phones = []; else throw e; }
+    try { phones = await this.hem.listExtAuth(await this.#userToken()); } catch (e) { if (e instanceof HemError && e.code === 'http_404') phones = []; else throw e; }
     this.#set({ phones, paired: phones.length > 0, pairedCount: phones.length, lastError: null });
     return phones;
   }
@@ -529,7 +582,7 @@ export class Session extends EventTarget {
    */
   async pairPhone({ onQrCode = null, onReply = null, onPending = null, signal = null, pollInterval = 2000, pollTimeout = 60_000 } = {}) {
     if (!this.state.online) throw new HemError('The Encedo backend is unreachable', { code: 'broker_error' });
-    const result = await this.hem.registerExtAuth(undefined, { onQrCode, onReply, onPending, signal, pollInterval, pollTimeout });
+    const result = await this.hem.registerExtAuth(await this.#userToken(), { onQrCode, onReply, onPending, signal, pollInterval, pollTimeout });
     await this.loadKeys();
     await this.refreshPhones().catch((e) => { if (!(e instanceof HemError)) throw e; });
     return result;
@@ -545,7 +598,7 @@ export class Session extends EventTarget {
     const done = { broker: false, key: false };
     if (pid && this.state.online && !skipBroker) {
       try {
-        await this.hem.deleteExtAuth(undefined, pid);
+        await this.hem.deleteExtAuth(await this.#userToken(), pid);
         done.broker = true;
       } catch (e) {
         // The broker refusing (4xx: unknown pid, a subscription already gone)
@@ -574,7 +627,7 @@ export class Session extends EventTarget {
   async testPhone(pid) {
     if (!this.state.online) throw new HemError('The Encedo backend is unreachable', { code: 'broker_error' });
     try {
-      const { code } = await this.hem.testExtAuth(undefined, pid);
+      const { code } = await this.hem.testExtAuth(await this.#userToken(), pid);
       return { code, at: Date.now() };
     } catch (e) {
       const say = (m, code) => new HemError(m, { code, status: e.status });
@@ -804,7 +857,7 @@ export class Session extends EventTarget {
   async importCertificate(input) {
     const crt = certificateDer(input);
     const token = this.state.setup?.result?.token;
-    await this.hem.setConfig(token ?? undefined, { tls: { crt } });
+    await this.hem.setConfig(token ?? await this.#userToken({ master: true }), { tls: { crt } });
     if (token) this.#set({ setup: { ...this.state.setup, result: { ...this.state.setup.result, tls: { crt } } } });
     else await this.refreshConfig().catch(() => {});
   }
@@ -976,7 +1029,7 @@ export class Session extends EventTarget {
 
   /** Write only what changed, and read back what the module made of it. */
   async saveConfig(patch) {
-    await this.hem.setConfig(undefined, patch);
+    await this.hem.setConfig(await this.#userToken({ master: true }), patch);
     return this.refreshConfig();
   }
 
@@ -1011,7 +1064,7 @@ export class Session extends EventTarget {
   /** Register a name for this module under ence.do. Needs the backend. */
   async registerDomain(prefix) {
     if (!this.state.online) throw new HemError('The Encedo backend is unreachable', { code: 'broker_error' });
-    const tls = await this.hem.registerDomain(undefined, prefix, { pollInterval: 1000 });
+    const tls = await this.hem.registerDomain(await this.#userToken({ master: true }), prefix, { pollInterval: 1000 });
     await this.refreshConfig().catch(() => {});
     return tls;
   }
@@ -1024,7 +1077,7 @@ export class Session extends EventTarget {
    * left the factory, so this session is over the moment the module accepts it.
    */
   async wipeout({ signal = null } = {}) {
-    await this.hem.setConfig(undefined, { wipeout: true });
+    await this.hem.setConfig(await this.#userToken({ master: true }), { wipeout: true });
     this.hem.clearKeys();
     // The module answers the request, then wipes and restarts. A probe at once finds
     // the old one still up and shows the sign-in form; wait until it is gone, or
@@ -1572,6 +1625,7 @@ export function scopeTitle(scope) {
 }
 
 export function describeScope(scope) {
+  if (Array.isArray(scope)) return scope.map(describeScope).join(' and ');
   for (const [re, words] of SCOPES) {
     const m = re.exec(scope);
     if (m) return words.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? '');
@@ -1628,8 +1682,9 @@ function updateError(e, kind, step) {
 export function describeError(e) {
   if (!(e instanceof HemError)) return e?.message ?? String(e);
   switch (e.code) {
-    case 'http_401':
-    case 'http_403': return 'The password is not correct.';
+    case 'http_401': return 'The password is not correct.';
+    // 403 is a scope or a role the module refuses - with a phone's token, the settings and the phones (USER_SCOPE)
+    case 'http_403': return 'The module did not allow this. Signed in with the phone, use the password for it: "Use the password", beside Sign out.';
     case 'denied': return 'The phone declined the request.';
     case 'no_phone': return 'No phone is paired with this module. Sign in with the password; a phone can be paired under Paired phones.';
     case 'timeout': return 'The phone did not answer in time.';

@@ -310,6 +310,9 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
 
   const DEVICE_KEY = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const scopeOf = (req) => jwtPayload((req.headers.authorization ?? '').replace(/^Bearer /, ''))?.scope ?? '';
+  // As the firmware: a token the phone approved has the app's KID for `sub`, not U - the
+  // endpoints that want the user (role U, or M for the settings) refuse it with 403.
+  const roleOf = (req) => jwtPayload((req.headers.authorization ?? '').replace(/^Bearer /, ''))?.sub ?? '';
 
   /** Returns [status, body] or null when the path is not a mock path. */
   return async function mock(method, p, body, req, raw = null) {
@@ -441,7 +444,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       return [200, { eid, spk, nonce: state.configNonce, ...state.config }];
     }
     if (p === '/mock/api/system/config' && method === 'POST') {
-      if (!scopeOf(req)) return [403, { error: 'scope' }];
+      if (!scopeOf(req) || roleOf(req) === 'phone') return [403, { error: 'scope' }];
       if (body.wipeout) {
         Object.assign(state, { personalised: false, keys: [], subscribers: [], formatPolls: 0, pendingHostname: null, config: freshConfig() });
         state.storage = state.storage.map((entry) => entry.split(':')[0] + ':-');
@@ -518,15 +521,18 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       const scope = String(body.authreply ?? '').replace(/^mock-reply:/, '') || 'system:config';
       return [200, { token: jwt({ scope, exp: Math.floor(Date.now() / 1000) + 300, sub: 'phone', boot: state.boot }) }];
     }
-    if (p === '/mock/api/auth/ext/mac') return [200, { nonce: 'N', mac: 'M', eid }];
+    if (p === '/mock/api/auth/ext/mac') {
+      if (!scopeOf(req) || roleOf(req) !== 'U') return [403, { error: 'scope' }];
+      return [200, { nonce: 'N', mac: 'M', eid }];
+    }
     // Pairing a phone: the module's challenge, then its check of the phone's reply,
     // after which the phone is a key in the keychain with 'EXTAID' + pid for a description.
     if (p === '/mock/api/auth/ext/init') {
-      if (!scopeOf(req)) return [403, { error: 'scope' }];
+      if (!scopeOf(req) || roleOf(req) !== 'U') return [403, { error: 'scope' }];
       return [200, { eid, request: 'REQ-' + body.epk }];
     }
     if (p === '/mock/api/auth/ext/validate') {
-      if (!scopeOf(req)) return [403, { error: 'scope' }];
+      if (!scopeOf(req) || roleOf(req) !== 'U') return [403, { error: 'scope' }];
       if (!body.pid || body.reply !== 'REPLY-' + body.pid) return [400, { error: 'the reply does not verify' }];
       // A real module gives the new key a label of its own; what it says is not pinned here.
       state.keys.push(key(newKid(), 'Phone ' + body.pid.slice(0, 4), 'PKEY,ECDH,CURVE25519', phoneDescr(body.pid), new Date().toISOString().slice(0, 10)));
