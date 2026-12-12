@@ -8,7 +8,7 @@ import {
 } from '../session.js';
 import { qrSvg } from '../qr.js';
 
-// A key that can both sign and agree has to be told which; every other type has
+// A key that can both sign and exchange keys has to be told which; every other type has
 // one use and the module works it out. Order follows what a key is *for*.
 const NIST = ['SECP256R1', 'SECP384R1', 'SECP521R1', 'SECP256K1'];
 const SIGN = ['ED25519', 'ED448', 'MLDSA44', 'MLDSA65', 'MLDSA87'];
@@ -17,40 +17,70 @@ const SECRETS = ['AES128', 'AES192', 'AES256', 'SHA2-256', 'SHA2-384', 'SHA2-512
 
 const CREATE_TYPES = [
   ['To sign with', SIGN],
-  ['To agree a shared secret', AGREE],
+  ['For key exchange', AGREE],
   ['Either — you choose below', NIST],
   ['Secrets that only the module uses', SECRETS],
 ];
-const IMPORT_TYPES = [['To verify signatures', SIGN], ['To agree a shared secret', AGREE], ['NIST curves', NIST]];
-const USES = [['ECDH,ExDSA', 'Both'], ['ECDH', 'Agree a shared secret only'], ['ExDSA', 'Sign only']];
-const ED_USES = [['ExDSA', 'Sign only'], ['ECDH,ExDSA', 'Both']];
+const IMPORT_TYPES = [['To verify signatures', SIGN], ['For key exchange', AGREE], ['NIST curves', NIST]];
+// What a key may be told to do (API reference 1.3, keymgmt/create `mode`): the words
+// say what it is for, the value is what the module is sent. ECDH_RAW and HPKE are for a
+// key the module made - an import refuses them (a public key needs neither).
+const MODE_TEXT = {
+  'ECDH,ExDSA': 'Sign & key exchange',
+  ExDSA: 'Sign only',
+  ECDH: 'Key exchange only',
+  'ECDH_RAW,ExDSA': 'Sign & key exchange, raw secret allowed',
+  ECDH_RAW: 'Key exchange, raw secret allowed',
+  HPKE: 'HPKE only: opens messages sealed to it',
+};
+const MODE_HINT = {
+  ECDH_RAW: 'The module hands out the raw shared secret of this key even where its policy does not. For key ceremonies only: what is derived from it is only as secret as that.',
+  HPKE: 'The private half only opens HPKE messages (RFC 9180). It never gives a shared secret out.',
+};
+const PRIVATE_ONLY = ['ECDH_RAW', 'ECDH_RAW,ExDSA', 'HPKE'];
+const NIST_MODES = ['ECDH,ExDSA', 'ExDSA', 'ECDH', 'ECDH_RAW,ExDSA', 'ECDH_RAW'];
+const HPKE_CURVES = ['SECP256R1', 'SECP384R1', 'SECP521R1'];
+const opts = (modes, importing) => modes.filter((m) => !(importing && PRIVATE_ONLY.includes(m))).map((m) => [m, MODE_TEXT[m]]);
 
-// What a key may be told to do. A NIST curve signs, agrees or both. Ed25519 signs and may agree
-// as well (as X25519): the module keeps signing either way, so there is no agree-only Ed25519.
-// Every other type has one use, and the field only says which.
-function usesOf(type) {
-  if (NIST.includes(type)) return { opts: USES, hint: 'A NIST curve can sign and agree. The module holds it to one answer.' };
-  if (type === 'ED25519') return { opts: ED_USES, hint: 'Ed25519 signs. It can also agree a shared secret, used as X25519.' };
-  const one = SIGN.includes(type) ? 'Sign only' : AGREE.includes(type) ? 'Agree a shared secret only'
-    : type.startsWith('AES') ? 'Encrypt inside the module' : 'HMAC inside the module';
+// A NIST curve signs, exchanges or both, and may release its raw secret or be HPKE only.
+// Ed25519 always signs and may exchange as well (as X25519). X25519 / X448 exchange, and
+// ML-KEM encapsulates; either may be HPKE only instead. Every other type has one use.
+export function usesOf(type, { importing = false } = {}) {
+  if (NIST.includes(type)) {
+    const modes = HPKE_CURVES.includes(type) ? [...NIST_MODES, 'HPKE'] : NIST_MODES;
+    return { opts: opts(modes, importing), hint: 'A NIST curve can sign and exchange keys. The module holds it to what you choose.' };
+  }
+  if (type === 'ED25519') return { opts: opts(['ExDSA', 'ECDH,ExDSA', 'ECDH_RAW,ExDSA'], importing), hint: 'Ed25519 signs. It can also exchange keys, used as X25519.' };
+  if (['CURVE25519', 'CURVE448'].includes(type)) {
+    const o = [['', 'Key exchange'], ...opts(['ECDH_RAW', 'HPKE'], importing)];
+    return { opts: o, hint: 'Exchanges keys (ECDH).', fixed: o.length === 1 };
+  }
+  if (type.startsWith('MLKEM')) {
+    const o = [['', 'Key encapsulation'], ...opts(['HPKE'], importing)];
+    return { opts: o, hint: 'Post-quantum key encapsulation (ML-KEM).', fixed: o.length === 1 };
+  }
+  const one = SIGN.includes(type) ? 'Sign only' : type.startsWith('AES') ? 'Encrypt inside the module' : 'HMAC inside the module';
   return { opts: [['', one]], hint: 'This type has one use.', fixed: true };
 }
 
 /** The field is always there; it can be changed only where the type leaves a choice. */
-function usesField(type) {
-  const mode = h('select');
+function usesField(type, { importing = false } = {}) {
+  const mode = h('select', { onchange: () => say() });
   const box = field('What it may do', mode, ' ');
   const hint = box.querySelector('.hint');
+  let typeHint = '';
+  const say = () => { hint.textContent = MODE_HINT[mode.value.replace(',ExDSA', '')] ?? typeHint; };
   const set = (t, value = null) => {
-    const u = usesOf(t);
+    const u = usesOf(t, { importing });
     render(mode, ...u.opts.map(([v, text]) => h('option', { value: v }, text)));
     const both = value?.includes('ECDH') && value.includes('ExDSA') ? 'ECDH,ExDSA' : value;   // a share code may say ExDSA,ECDH
     mode.value = u.opts.some(([v]) => v === both) ? both : u.opts[0][0];
     mode.disabled = Boolean(u.fixed);
-    hint.textContent = u.hint;
+    typeHint = u.hint;
+    say();
   };
   set(type);
-  return { box, set, value: () => (mode.disabled ? null : mode.value) };
+  return { box, set, value: () => (mode.disabled ? null : mode.value || null) };
 }
 
 // What is left of each field, in the unit the module counts in. A label is
@@ -88,12 +118,12 @@ export function renderKeychain(session, view) {
   paintList();
 
   const search = h('input', {
-    type: 'search', placeholder: 'wg-peer', value: view.q,
+    type: 'search', value: view.q,
     oninput: (e) => { view.q = e.target.value; view.page = 1; paintList(); },
   });
 
   return [
-    pageHead('Keychain', title(keys), 'Private keys are generated in the module and never exported. Apps ask the module to sign or agree a secret; you decide which of them may, and for how long.'),
+    pageHead('Keychain', title(keys), 'Private keys are generated in the module and never exported. Apps ask the module to sign or exchange keys; you decide which of them may, and for how long.'),
     view.error ? h('p.error', { role: 'alert' }, view.error) : null,
     view.notice ? h('p.notice', { role: 'status' }, view.notice) : null,
     !keys && view.error ? retryCard(view) : null,
@@ -212,8 +242,8 @@ export function sortKeys(keys, by = 'label', dir = 'asc') {
 // -- create and import ----------------------------------------------------------------
 
 function createForm(view) {
-  const label = h('input', { type: 'text', maxlength: LABEL_CHARS, required: true, placeholder: 'wg-peer-04' });
-  const descr = h('input', { type: 'text', maxlength: DESCR_BYTES, placeholder: 'WireGuard identity, laptop' });
+  const label = h('input', { type: 'text', maxlength: LABEL_CHARS, required: true });
+  const descr = h('input', { type: 'text', maxlength: DESCR_BYTES });
   const uses = usesField('CURVE25519');
   const type = select(CREATE_TYPES, 'CURVE25519', { onchange: () => uses.set(type.value) });
 
@@ -229,10 +259,10 @@ function createForm(view) {
 }
 
 function importForm(view) {
-  const label = h('input', { type: 'text', maxlength: LABEL_CHARS, required: true, placeholder: 'bob' });
+  const label = h('input', { type: 'text', maxlength: LABEL_CHARS, required: true });
   const descr = h('input.mono', { type: 'text', maxlength: B64_CHARS, placeholder: 'base64, or leave it empty', spellcheck: 'false' });
   const pubkey = h('textarea', { required: true, placeholder: 'base64 or hex' });
-  const uses = usesField('ED25519');
+  const uses = usesField('ED25519', { importing: true });
   const type = select(IMPORT_TYPES, 'ED25519', { onchange: () => uses.set(type.value) });
 
   const code = h('textarea', { placeholder: 'Paste a share code here to fill this form in' });
@@ -258,7 +288,7 @@ function importForm(view) {
     view.import({ label: label.value.trim(), type: type.value, mode: uses.value(), pubkey: pubkey.value, descr: descr.value.trim() });
   };
   return formCard(view, 'Import public key', 'Someone else’s half',
-    'An imported key is public: the module can verify signatures with it and agree secrets against it, and anyone who reads the module learns nothing they could not already know.',
+    'An imported key is public: the module can verify signatures with it and exchange keys with it, and anyone who reads the module learns nothing they could not already know.',
     [field('Label', label, null, { counter: labelCount }), field('Type', type),
      field('Description (base64)', descr, 'The field as bytes — a share code fills it in.', { counter: b64Count }), uses.box,
      h('div', { style: 'grid-column: 1 / -1;' }, field('Public key', pubkey, 'Raw bytes for 25519/448, a compressed SEC1 point for the NIST curves.', { copy: true })),

@@ -183,6 +183,15 @@ await shot('smoke-key.png');
 const shareCode = await evaluate(`document.querySelector('.share-out .blob').textContent`);
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Import public key').click(); true`);
 if (!(await waitFor(`!!document.querySelector('form.card textarea')`))) await fail('the import form did not open');
+// a public key takes no ECDH_RAW and no HPKE, and the label suggests nothing
+if (!(await evaluate(`(() => {
+  const f = document.querySelector('form.card');
+  const [type, mode] = f.querySelectorAll('select');
+  const pick = (t) => { type.value = t; type.dispatchEvent(new Event('change')); return [mode.disabled, [...mode.options].map(o => o.value).join('|')]; };
+  const seen = [pick('SECP256R1'), pick('CURVE25519'), pick('MLKEM768'), pick('ED25519')];
+  return JSON.stringify(seen) === JSON.stringify([[false, 'ECDH,ExDSA|ExDSA|ECDH'], [true, ''], [true, ''], [false, 'ExDSA|ECDH,ExDSA']])
+    && !f.querySelector('input[type=text]').placeholder;
+})()`))) await fail('the import form offers a mode a public key cannot take, or suggests a label');
 await evaluate(`(() => {
   const form = document.querySelector('form.card');
   const code = [...form.querySelectorAll('textarea')].find(t => t.placeholder.startsWith('Paste a share code'));
@@ -217,19 +226,28 @@ if (!(await waitFor(`document.querySelector('h1')?.textContent.startsWith('14 ke
 
 // create and delete
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Create key pair').click(); true`);
-if (!(await waitFor(`!!document.querySelector('form.card input[placeholder="wg-peer-04"]')`))) await fail('the create form did not open');
+if (!(await waitFor(`[...document.querySelectorAll('form.card label')].some(l => l.textContent.startsWith('What it may do'))`))) await fail('the create form did not open');
+if (await evaluate(`[...document.querySelectorAll('form.card input, input[type=search]')].some(i => /wg-|WireGuard/.test(i.placeholder))`)) await fail('a field still suggests WireGuard');
 // what it may do: always shown, changeable only where the type leaves a choice
 if (!(await evaluate(`(() => {
   const f = document.querySelector('form.card');
   const [type, mode] = f.querySelectorAll('select');
   const pick = (t) => { type.value = t; type.dispatchEvent(new Event('change')); return [mode.disabled, [...mode.options].map(o => o.value).join('|')]; };
-  const seen = [pick('AES256'), pick('ED25519'), pick('SECP256R1'), pick('CURVE25519')];
-  return JSON.stringify(seen) === JSON.stringify([[true, ''], [false, 'ExDSA|ECDH,ExDSA'], [false, 'ECDH,ExDSA|ECDH|ExDSA'], [true, '']]);
-})()`))) await fail('what a key may do is not offered by type');
+  const seen = [pick('AES256'), pick('ED25519'), pick('SECP256K1'), pick('MLKEM768'), pick('CURVE25519'), pick('SECP256R1')];
+  return JSON.stringify(seen) === JSON.stringify([[true, ''], [false, 'ExDSA|ECDH,ExDSA|ECDH_RAW,ExDSA'],
+    [false, 'ECDH,ExDSA|ExDSA|ECDH|ECDH_RAW,ExDSA|ECDH_RAW'], [false, '|HPKE'], [false, '|ECDH_RAW|HPKE'],
+    [false, 'ECDH,ExDSA|ExDSA|ECDH|ECDH_RAW,ExDSA|ECDH_RAW|HPKE']]);
+})()`))) await fail('what a key may do is not offered by type (API 1.3 keymgmt/create mode)');
+// every mode of a P-256 key in view at once, for the screenshot; HPKE picked to show its hint
+await evaluate(`(() => { const m = document.querySelectorAll('form.card select')[1]; m.value = 'HPKE'; m.dispatchEvent(new Event('change')); m.size = m.options.length; return true; })()`);
+if (!(await evaluate(`document.querySelector('form.card').textContent.includes('only opens HPKE messages')`))) await fail('the HPKE mode does not say what it means');
+await shot('smoke-keychain-modes.png');
+await evaluate(`(() => { const m = document.querySelectorAll('form.card select')[1]; m.size = 0; m.value = 'ECDH,ExDSA'; m.dispatchEvent(new Event('change')); return true; })()`);
 await evaluate(`(() => {
   const f = document.querySelector('form.card');
-  f.querySelector('input[placeholder="wg-peer-04"]').value = 'smoke-key';
-  f.querySelector('input[placeholder="WireGuard identity, laptop"]').value = 'made by the smoke test';
+  const [label, descr] = f.querySelectorAll('input[type=text]');
+  label.value = 'smoke-key';
+  descr.value = 'made by the smoke test';
   f.requestSubmit(); return true;
 })()`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent.startsWith('15 keys')`))) await fail('the new key is not in the list');
