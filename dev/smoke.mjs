@@ -340,8 +340,15 @@ if (await evaluate(`[...document.querySelectorAll('tbody tr:not(.detail)')].find
 await evaluate(`[...document.querySelectorAll('tbody tr:not(.detail)')][0].querySelector('td.actions button').click(); true`);
 if (!(await waitFor(`/^\\d{4} \\d{4}$/.test(document.querySelector('.test-code')?.textContent ?? '')`))) await fail('the test did not show the eight digits');
 await shot('smoke-phones-test.png');
-await evaluate(`[...document.querySelectorAll('tbody tr:not(.detail)')][0].querySelector('td.actions button').click(); true`);
+// while the digits are open, the button closes them
+const firstAction = `[...document.querySelectorAll('tbody tr:not(.detail)')][0].querySelector('td.actions button')`;
+if ((await evaluate(`${firstAction}.textContent`)) !== 'Close') await fail('the open test result has no Close');
+await evaluate(`${firstAction}.click(); true`);
+if (!(await waitFor(`!document.querySelector('.test-code') && ${firstAction}.textContent === 'Test'`))) await fail('Close did not fold the test result away');
+await evaluate(`${firstAction}.click(); true`);
 if (!(await waitFor(`document.body.textContent.includes('one test a minute per phone')`))) await fail('a second test within the minute was not refused');
+await evaluate(`${firstAction}.click(); true`);
+if (!(await waitFor(`!document.querySelector('tr.detail')`))) await fail('Close did not fold the refusal away');
 await evaluate(`[...document.querySelectorAll('tbody tr:not(.detail)')][0].querySelector('td.actions button:last-child').click(); true`);
 if (!(await waitFor(`!!document.querySelector('tr.detail')`))) await fail('unpair did not ask first');
 await shot('smoke-phones.png');

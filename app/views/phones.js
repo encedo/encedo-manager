@@ -58,6 +58,7 @@ export function createPhonesView({ session, paint, keychain }) {
       try { view.tests[pid] = await session.testPhone(pid); } catch (e) { view.tests[pid] = { error: e?.code?.startsWith('test_') ? e.message : describeError(e) }; }
       paint();
     },
+    closeTest(pid) { delete view.tests[pid]; paint(); },
 
     anyway: null,             // { phone, error } while the person is asked whether to go on without the broker
 

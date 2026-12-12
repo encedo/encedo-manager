@@ -63,8 +63,13 @@ function row(p, view) {
     h('td', {}, p.created ? formatDate(p.created) : '—'),
     whereCell(p),
     h('td.actions', {},
-      // only a phone the broker routes to can be sent a push
-      p.atBroker === true && !asked ? h('button.button.small.plain', { type: 'button', disabled: view.busy || test?.busy || null, onclick: () => view.test(p.pid) }, test?.busy ? 'Sending…' : 'Test') : null,
+      // only a phone the broker routes to can be sent a push; once the digits
+      // (or why none were sent) are open under the row, the same button closes them
+      p.atBroker === true && !asked
+        ? test && !test.busy
+          ? h('button.button.small.plain', { type: 'button', onclick: () => view.closeTest(p.pid) }, 'Close')
+          : h('button.button.small.plain', { type: 'button', disabled: view.busy || test?.busy || null, onclick: () => view.test(p.pid) }, test?.busy ? 'Sending…' : 'Test')
+        : null,
       h('button.button.small.plain', { type: 'button', disabled: view.busy || null, onclick: () => (asked ? view.cancelUnpair() : view.askUnpair(p.pid)) }, asked ? 'Keep it' : 'Unpair')));
 }
 
