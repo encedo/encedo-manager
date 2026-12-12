@@ -45,6 +45,41 @@ export function renderShell(root, { session, config, route, content, modal = nul
         managerNote ? h('a.update-note', { href: '#/software', id: 'manager-update' }, managerNote) : null)),
       content),
     modal);
+  labelCells(root);
+  keepActiveInView(root, route.id);
+}
+
+/**
+ * On a phone a table row is drawn as a card, and each value carries its
+ * column's name above it (style.css, max-width 640px). The names come from the
+ * table's own header, so no page has to say them twice.
+ */
+function labelCells(root) {
+  for (const table of root.querySelectorAll('.table-wrap table')) {
+    const names = [...table.querySelectorAll('thead th')].map((th) => {
+      const copy = th.cloneNode(true);
+      copy.querySelectorAll('.arrow').forEach((a) => a.remove());   // the sort mark is not part of the name
+      return copy.textContent.trim();
+    });
+    for (const tr of table.querySelectorAll('tbody tr:not(.detail)')) {
+      [...tr.children].forEach((td, i) => { if (names[i]) td.dataset.label = names[i]; else delete td.dataset.label; });
+    }
+  }
+}
+
+/** On a phone the sections are one row that scrolls sideways. Every paint draws
+ *  it anew, so: a new screen brings the open section into view; a repaint of the
+ *  same screen puts the row back where the person left it. */
+let navAt = { route: null, left: 0 };
+function keepActiveInView(root, routeId) {
+  const nav = root.querySelector('.nav');
+  if (!nav) return;
+  nav.addEventListener('scroll', () => { navAt.left = nav.scrollLeft; }, { passive: true });
+  if (nav.scrollWidth <= nav.clientWidth) return;
+  if (routeId === navAt.route) { nav.scrollLeft = navAt.left; return; }
+  const active = nav.querySelector('a.active');
+  navAt = { route: routeId, left: active ? Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2) : 0 };
+  nav.scrollLeft = navAt.left;
 }
 
 /**

@@ -478,6 +478,26 @@ if (!(await waitFor(`document.querySelector('h1')?.textContent === 'Ann R · my.
 await evaluate(`location.hash = '#/'; true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('the overview did not come back');
 
+// 8b. on a phone (390 px): every screen fits the width, the open section is in
+//     view in the row of sections, and a table row is a card under its column names
+await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+for (const r of ['', 'keychain', 'drive', 'phones', 'log', 'hardware', 'software', 'settings']) {
+  const name = r || 'overview';
+  await evaluate(`location.hash = '#/${r}'; true`);
+  if (!(await waitFor(`document.querySelector('.nav a.active')?.getAttribute('href') === '#/${r}'`))) await fail(`${name} did not open on a phone`);
+  await new Promise((res) => setTimeout(res, 700));
+  const wide = await evaluate(`document.documentElement.scrollWidth`);
+  if (wide > 390) await fail(`${name} is wider than a phone: ${wide} px`);
+  if (!(await evaluate(`(() => { const n = document.querySelector('.nav'), a = n.querySelector('a.active'); return a.offsetLeft >= n.scrollLeft - 1 && a.offsetLeft + a.offsetWidth <= n.scrollLeft + n.clientWidth + 1; })()`))) await fail(`${name}: the open section is out of view in the row`);
+  await shot(`smoke-phone-${name}.png`);
+}
+await evaluate(`location.hash = '#/phones'; true`);
+if (!(await waitFor(`document.querySelector('.table-wrap tbody tr:not(.detail) td:nth-child(2)')?.dataset.label === 'Paired'`))) await fail('a phone row is not labelled for a card');
+if (await evaluate(`getComputedStyle(document.querySelector('.table-wrap thead')).display !== 'none'`)) await fail('a table keeps its header row on a phone');
+await send('Emulation.clearDeviceMetricsOverride');
+await evaluate(`location.hash = '#/settings'; true`);   // where section 8 left the page: what follows starts from there
+if (!(await waitFor(`document.querySelector('.nav a.active')?.getAttribute('href') === '#/settings'`))) await fail('settings did not open again');
+
 // 9. sign out returns to the form
 await evaluate(`[...document.querySelectorAll('a')].find(a => a.textContent === 'Sign out').click(); true`);
 if (!(await waitFor(`!!document.querySelector('#password')`))) await fail('sign out did not return to the form');
@@ -664,5 +684,5 @@ if (!(await waitFor(`document.querySelector('#manager-update')?.textContent === 
 
 const bad = logs.filter((l) => /EXCEPTION|error/i.test(l));
 if (bad.length) { console.log('console:', bad.join('\n')); await fail('page logged errors'); }
-console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/test push/unpair/do it anyway on a broker 4xx), hardware (CC mode/software and attestation folded, CIDs, attested/health check/tokens/reboot guard), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/name, policy, self-tests and drives at the foot, to read/wipe guard/password change under the floor), sign-out, the 24 words typed against the list (four letters, paste, checksum), phone sign-in with per-scope requests (the password instead of the phone, the phones on the password, the session over to the password), wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
+console.log('OK: sign-in, overview, drive, keychain (paging/sorting/search/detail/share QR/import/create/edit/delete), operation log (index/verify/entries/check all), paired phones (list/pair via QR/test push/unpair/do it anyway on a broker 4xx), hardware (CC mode/software and attestation folded, CIDs, attested/health check/tokens/reboot guard), settings (folded sections saved one by one: owner/options with DNS/web server/locked policy and self-tests/name, policy, self-tests and drives at the foot, to read/wipe guard/password change under the floor), every screen on a phone (fits 390 px, open section in view, rows as cards), sign-out, the 24 words typed against the list (four letters, paste, checksum), phone sign-in with per-scope requests (the password instead of the phone, the phones on the password, the session over to the password), wipe and personalise from the box, software (versions/firmware install/reboot/Manager from the release site)');
 await cleanup();
