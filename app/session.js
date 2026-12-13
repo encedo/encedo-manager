@@ -9,7 +9,17 @@ import { isLoopback, DEFAULT_ATTEST } from './config.js';
 import { RELEASES, UI_PUBLISHERS, fetchLatest, checkBundle, managerOffer } from './release.js';
 import { VERSION } from './version.js';
 
-export const SIGNIN_SCOPE = 'system:config';
+/**
+ * The sign-in proves the password or the phone and asks for no more than the
+ * key list (owner, 2026-12-14): the overview needs no token, the keychain opens
+ * on this one, and the settings, read seldom, ask for system:config when opened.
+ */
+export const SIGNIN_SCOPE = 'keymgmt:list';
+/**
+ * The 24 words are the rescue for a forgotten password, so their token is the one
+ * that sets a new password; the module gives a master token no keymgmt:list anyway.
+ */
+export const MASTER_SCOPE = 'system:config';
 export const SIGNIN_EXP = 3600;
 /**
  * The token the module wants from the user and from nobody else: its settings
@@ -1068,7 +1078,7 @@ export class Session extends EventTarget {
    * scope, so what follows is authorised by the master secret without asking again.
    */
   async authorizeMaster(mnemonic) {
-    this.#masterToken = await this.hem.authorizeMaster(mnemonic, SIGNIN_SCOPE, { expSeconds: SIGNIN_EXP });
+    this.#masterToken = await this.hem.authorizeMaster(mnemonic, MASTER_SCOPE, { expSeconds: SIGNIN_EXP });
     this.#set({ master: true, lastError: null });
   }
 
@@ -1121,7 +1131,7 @@ export class Session extends EventTarget {
    * A level that could not be checked says why instead of failing the rest.
    */
   async attest({ remote = true } = {}) {
-    const token = await this.token(SIGNIN_SCOPE);     // any valid token will do
+    const token = await this.token(this.state.master ? MASTER_SCOPE : SIGNIN_SCOPE);   // any valid token will do: the sign-in's
     const { request, state } = await Attest.prepare({ aud: 'encedo-manager' });
     const jwt = await this.hem.attest(token, request);
     const local = await Attest.verify(jwt, state);

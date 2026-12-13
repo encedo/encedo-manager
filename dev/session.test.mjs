@@ -189,7 +189,8 @@ test('without "remember", every scope asks for the password, and the tick stops 
   await s.prepare();
   await s.signIn('demo');                       // unticked, as the form starts
   assert.equal(s.state.remember, false);
-  assert.equal((await s.refreshConfig()).user, 'Ann', 'the sign-in token serves the configuration: nothing asked');
+  assert.equal(SIGNIN_SCOPE, 'keymgmt:list', 'the sign-in asks for the key list, not the configuration (owner, 2026-12-14)');
+  assert.ok((await s.loadKeys()).length > 0, 'the sign-in token serves the keychain: nothing asked');
 
   // The scope the sign-in took a token for costs nothing: it is cached.
   assert.ok(await s.token(SIGNIN_SCOPE));
@@ -198,15 +199,13 @@ test('without "remember", every scope asks for the password, and the tick stops 
   // Another scope is a question, and the question says what it is for.
   const asked = [];
   s.addEventListener('change', () => { if (s.state.asking) asked.push(s.state.asking); });
-  const keys = s.loadKeys();
+  const config = s.refreshConfig();
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(asked.length, 1);
   assert.equal(asked[0].kind, 'password');
-  assert.equal(asked[0].scope, 'keymgmt:list');
-  assert.equal(describeScope(asked[0].scope), 'list the keys');
+  assert.equal(asked[0].scope, 'system:config');
   asked[0].submit('demo');
-  await keys;
-  assert.ok(s.state.keys.length > 0);
+  assert.equal((await config).user, 'Ann');
   assert.equal(s.state.asking, null);
   assert.equal(s.state.remember, false, 'answering once did not change that');
 
@@ -243,7 +242,7 @@ test('signed in with the phone, an operation without a token asks the phone and 
   assert.ok(logs.ids.length > 0);
   assert.deepEqual(seen, ['logger:get']);
   assert.equal(s.state.asking, null, 'nothing pending once it answered');
-  assert.deepEqual(s.tokens().map((t) => t.scope).sort(), ['logger:get', 'system:config']);
+  assert.deepEqual(s.tokens().map((t) => t.scope).sort(), ['keymgmt:list', 'logger:get']);
   await s.readLog(logs.ids[0]).catch((e) => { if (e.code !== 'log_in_progress') throw e; });
   assert.deepEqual(seen, ['logger:get'], 'the second read used the cached token');
 
@@ -278,7 +277,7 @@ test('a phone request carries the lifetime the device asks for, and only a real 
   assert.equal(covered, 0, 'a token the SDK still holds never rang the phone');
   assert.equal(s.state.asking, null);
 
-  await s.token('keymgmt:list');
+  await s.token('logger:get');
   assert.ok(covered > 0, 'a scope it does not hold does');
   assert.equal(s.state.asking, null, 'and the page is uncovered once the phone answers');
 });
@@ -290,10 +289,10 @@ test('two operations that need different scopes ask the phone one after the othe
   await s.signInWithPhone();
   const order = [];
   s.addEventListener('change', () => { if (s.state.asking && order.at(-1) !== s.state.asking.scope) order.push(s.state.asking.scope); });
-  await Promise.all([s.loadKeys(), s.loadLogs()]);
-  assert.deepEqual(order, ['keymgmt:list', 'logger:get']);
-  assert.ok(s.state.keys.length > 0);
+  await Promise.all([s.loadLogs(), s.selftest()]);
+  assert.deepEqual(order, ['logger:get', 'system:config']);
   assert.ok(s.state.logs.ids.length > 0);
+  assert.ok(s.state.selftest);
 });
 
 test('signed in with the phone: the phones and the settings take the password, a phone request can turn into one, and the session can go over to it (owner, 2026-12-10)', async () => {

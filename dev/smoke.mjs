@@ -537,13 +537,16 @@ if (!(await waitFor(`!!document.querySelector('#password')`))) await fail('sign 
 if (await evaluate(`document.querySelector('#remember').checked`)) await fail('signing out should have unticked it');
 await evaluate(`document.querySelector('#password').value = '${NEW_PW}'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('unticked sign-in did not get in');
+// the sign-in token is keymgmt:list (owner, 2026-12-14): the keychain opens on it, the log asks
 await evaluate(`location.hash = '#/keychain'; true`);
-if (!(await waitFor(`document.querySelector('.veil h1')?.textContent === 'Allow this?'`))) await fail('the keychain did not ask for the password');
+if (!(await waitFor(`!document.querySelector('.veil') && document.querySelectorAll('tbody tr').length > 0`, 10000))) await fail('the keychain did not open on the sign-in token');
+await evaluate(`location.hash = '#/log'; true`);
+if (!(await waitFor(`document.querySelector('.veil h1')?.textContent === 'Allow this?'`))) await fail('the log did not ask for the password');
 // typed into, the field stays: nothing repaints under the question (2026-11-25 on a PPA it was cleared every second)
 await evaluate(`window.__pw = document.querySelector('#scope-password'); window.__pw.value = 'typing'; true`);
 await new Promise((r) => setTimeout(r, 2500));
 if (!(await evaluate(`document.querySelector('#scope-password') === window.__pw && window.__pw.value === 'typing'`))) await fail('the password question was redrawn while it was typed into');
-if (!(await evaluate(`document.body.textContent.includes('list the keys')`))) await fail('the question does not say what it is for');
+if (!(await evaluate(`document.body.textContent.includes('read the operation log')`))) await fail('the question does not say what it is for');
 await shot('smoke-password-scope.png');
 await evaluate(`document.querySelector('#scope-password').value = 'wrong'; document.querySelector('.veil form').requestSubmit(); true`);
 if (!(await waitFor(`document.body.textContent.includes('The password is not correct.')`))) await fail('a wrong password at a scope was not reported');
@@ -551,9 +554,9 @@ if (!(await waitFor(`[...document.querySelectorAll('button')].some(b => b.textCo
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Try again').click(); true`);
 if (!(await waitFor(`document.querySelector('.veil h1')?.textContent === 'Allow this?'`))) await fail('it did not ask again after the wrong one');
 await evaluate(`document.querySelector('#scope-remember').checked = true; document.querySelector('#scope-password').value = '${NEW_PW}'; document.querySelector('.veil form').requestSubmit(); true`);
-if (!(await waitFor(`!document.querySelector('.veil') && document.querySelectorAll('tbody tr').length > 0`, 10000))) await fail('the keychain did not open after the password');
-await evaluate(`location.hash = '#/log'; true`);
-if (!(await waitFor(`document.querySelector('h1')?.textContent.startsWith('7 log files')`, 10000))) await fail('the log asked again after "do not ask again"');
+if (!(await waitFor(`!document.querySelector('.veil') && document.querySelector('h1')?.textContent.startsWith('7 log files')`, 10000))) await fail('the log did not open after the password');
+await evaluate(`location.hash = '#/settings'; true`);
+if (!(await waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Wipe the module')`, 10000))) await fail('the settings asked again after "do not ask again"');
 if (await evaluate(`!!document.querySelector('.veil')`)) await fail('and it should not have asked at all');
 await evaluate(`location.hash = '#/'; [...document.querySelectorAll('a')].find(a => a.textContent === 'Sign out').click(); true`);
 if (!(await waitFor(`!!document.querySelector('#password')`))) await fail('sign out did not return to the form');

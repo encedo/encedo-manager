@@ -313,6 +313,8 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
 
   const DEVICE_KEY = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const scopeOf = (req) => jwtPayload((req.headers.authorization ?? '').replace(/^Bearer /, ''))?.scope ?? '';
+  // a multi-scope token (DEV-436) carries an array: every scope of it counts
+  const scopesOf = (req) => [scopeOf(req)].flat();
   // As the firmware: a token the phone approved has the app's KID for `sub`, not U - the
   // endpoints that want the user (role U, or M for the settings) refuse it with 403.
   const roleOf = (req) => jwtPayload((req.headers.authorization ?? '').replace(/^Bearer /, ''))?.sub ?? '';
@@ -443,7 +445,8 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       }
     }
     if (p === '/mock/api/system/config' && method === 'GET') {
-      if (!scopeOf(req)) return [403, { error: 'scope' }];
+      // as the firmware: system:config, logger:get or auth:ext:pair
+      if (!['system:config', 'logger:get', 'auth:ext:pair'].some((x) => scopesOf(req).includes(x))) return [403, { error: 'scope' }];
       return [200, { eid, spk, nonce: state.configNonce, ...state.config }];
     }
     if (p === '/mock/api/system/config' && method === 'POST') {
@@ -568,7 +571,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       // as the firmware: without a token, only with allow_keysearch and a prefix of at least 6 bytes
       const anonymous = !req.headers.authorization;
       if (anonymous && !(state.config.allow_keysearch && String(body.descr ?? '').startsWith('^') && Buffer.from(String(body.descr).slice(1), 'base64').length >= 6)) return [401, { error: 'token' }];
-      if (!anonymous && scopeOf(req) !== 'keymgmt:search') return [403, { error: 'scope' }];
+      if (!anonymous && !['keymgmt:search', 'keymgmt:list', 'auth:ext:pair'].some((x) => scopesOf(req).includes(x))) return [403, { error: 'scope' }];
       // '^' prefix, '$' suffix, neither: anywhere; `total` counts every record, not the matches
       const pattern = String(body.descr ?? '');
       const want = Buffer.from(pattern.replace(/^\^/, '').replace(/\$$/, ''), 'base64');
