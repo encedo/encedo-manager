@@ -86,8 +86,9 @@ export function plainHttpBanner(state) {
     h('span', {}, 'Nothing between this browser and the module is encrypted: the tokens and every answer can be read on the way, and a sign-in can be used to guess the password offline. Use it to repair the module’s TLS, then come back over https.'));
 }
 
-export function pageHead(eyebrow, title, lede) {
-  return h('div.page-head', {}, h('p.eyebrow', {}, eyebrow), h('h1', {}, title), lede ? h('p', {}, lede) : null);
+/** On a phone the eyebrow and the lede go (the section is lit in the nav); `keep` keeps a lede that says what to do. */
+export function pageHead(eyebrow, title, lede, { keep = false } = {}) {
+  return h('div.page-head', {}, h('p.eyebrow', {}, eyebrow), h('h1', {}, title), lede ? h(keep ? 'p.keep' : 'p', {}, lede) : null);
 }
 
 let ids = 0;

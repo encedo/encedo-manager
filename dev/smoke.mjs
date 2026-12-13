@@ -491,6 +491,13 @@ for (const r of ['', 'keychain', 'drive', 'phones', 'log', 'hardware', 'software
   if (!(await evaluate(`(() => { const n = document.querySelector('.nav'), a = n.querySelector('a.active'); return a.offsetLeft >= n.scrollLeft - 1 && a.offsetLeft + a.offsetWidth <= n.scrollLeft + n.clientWidth + 1; })()`))) await fail(`${name}: the open section is out of view in the row`);
   await shot(`smoke-phone-${name}.png`);
 }
+//     what is said elsewhere is not said on a phone: the versions, the eyebrow, the lede, a section's summary;
+//     the top bar is one line with Sign out on it
+const shown = (sel) => `[...document.querySelectorAll('${sel}')].some(e => e.offsetParent !== null)`;
+for (const sel of ['.masthead .versions', '.masthead .module', '.page-head .eyebrow', '.page-head > p', '.brand .name', '.sidebar-foot .where', 'details.advanced .sum']) {
+  if (await evaluate(shown(sel))) await fail(`${sel} is still shown on a phone`);
+}
+if (!(await evaluate(`(() => { const h = document.querySelector('.sidebar-foot .host').getBoundingClientRect(), o = [...document.querySelectorAll('.sidebar-foot a')].find(a => a.textContent === 'Sign out').getBoundingClientRect(); return o.width > 0 && Math.abs(h.top - o.top) < 8; })()`))) await fail('Sign out is not on the line of the module name');
 await evaluate(`location.hash = '#/phones'; true`);
 if (!(await waitFor(`document.querySelector('.table-wrap tbody tr:not(.detail) td:nth-child(2)')?.dataset.label === 'Paired'`))) await fail('a phone row is not labelled for a card');
 if (await evaluate(`getComputedStyle(document.querySelector('.table-wrap thead')).display !== 'none'`)) await fail('a table keeps its header row on a phone');

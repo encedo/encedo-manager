@@ -237,23 +237,32 @@ tbody tr:last-child td { border-bottom: 0; }
    on one line, the sections in one row that scrolls sideways - and a table row
    becomes a card, each value under its column's name (shell.js labelCells). */
 @media (max-width: 640px) {
-  .sidebar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 10px 16px 0; position: sticky; top: 0; z-index: 20; background: var(--ground); border-bottom: 1px solid var(--rule); }
+  /* the top bar is one line: the mark, the module's name, Sign out */
+  .sidebar { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 12px; padding: 8px 16px 0; position: sticky; top: 0; z-index: 20; background: var(--ground); border-bottom: 1px solid var(--rule); }
   .brand { padding: 0; gap: 10px; }
   .brand svg { width: 28px; height: 28px; }
-  .brand .name b { font-size: 14px; }
-  .brand .name span { font-size: 10px; }
-  .sidebar-foot { grid-column: 2; grid-row: 1; min-width: 0; padding: 0; border: 0; margin: 0; gap: 0; font-size: 11px; line-height: 1.5; text-align: right; }
-  .sidebar-foot .host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46vw; }
-  .sidebar-foot > span:nth-child(2) { display: none; }
+  .brand .name { display: none; }
+  .sidebar-foot { grid-column: 2; grid-row: 1; min-width: 0; padding: 0; border: 0; margin: 0; flex-direction: row; align-items: center; gap: 12px; font-size: 12px; line-height: 1.5; }
+  .sidebar-foot .host { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sidebar-foot .where, .sidebar-foot .who, .sidebar-foot .sep { display: none; }
+  .sidebar-foot .account { display: flex; gap: 12px; white-space: nowrap; }
   .nav { grid-column: 1 / -1; position: relative; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; gap: 2px; margin: 0 -16px; padding: 0 12px 8px; scrollbar-width: none; }
   .nav::-webkit-scrollbar { display: none; }
   .nav a { flex: none; height: 36px; padding: 0 10px; gap: 8px; font-size: 14px; }
   .nav svg { width: 18px; height: 18px; }
-  .main { padding: 16px 16px 40px; gap: 20px; }
+  .main { padding: 16px 16px 40px; gap: 16px; }
   h1 { font-size: 24px; }
+  /* what is said elsewhere goes: the section is lit in the nav, the versions are on Hardware and Software */
+  .page-head .eyebrow, .page-head > p:not(.keep), .explain, details.advanced .sum { display: none; }
   .page-head p { font-size: 15px; }
-  .masthead { font-size: 10.5px; gap: 2px 10px; }
-  .masthead .update-note { margin: 4px 6px 0 0; padding: 1px 7px; }
+  .masthead.calm, .masthead .versions, .masthead .module, .masthead .sep, .masthead .phone-mode { display: none; }
+  .masthead .state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 10.5px; }
+  .masthead .update-note { margin: 0; padding: 1px 7px; }
+  .card-body { padding: 14px; gap: 14px; }
+  details.advanced > summary { padding: 14px; }
+  /* a status grid as label and value on one line */
+  .status-grid > div { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; padding: 12px 16px; }
+  .status-grid dd { margin-left: auto; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 
   .table-wrap { overflow-x: visible; }
   .table-wrap table, .table-wrap tbody, .table-wrap td { display: block; width: 100%; }

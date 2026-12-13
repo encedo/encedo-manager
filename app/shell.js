@@ -26,23 +26,25 @@ export function renderShell(root, { session, config, route, content, modal = nul
       h('div.sidebar-foot', {},
         h('span.host', {}, name),
         // the address only when it is not the name; DEV-534: a page hosted elsewhere is not 'served by the module'
-        h('span', {}, name === host ? config.where : `${host} · ${config.where}`),
-        h('span', {}, `${state.config?.user ?? 'signed in'} · `,
+        h('span.where', {}, name === host ? config.where : `${host} · ${config.where}`),
+        // on a phone the name and the dots go, the links stay beside the module's name (style.css)
+        h('span.account', {}, h('span.who', {}, `${state.config?.user ?? 'signed in'} · `),
           // signed in with the phone, a way to the password at any time (owner, 2026-12-10)
           state.mode === 'phone' ? h('a', { href: '#', id: 'use-password', onclick: (e) => { e.preventDefault(); session.switchToPassword().catch(() => {}); } }, 'Use the password') : null,
-          state.mode === 'phone' ? ' · ' : null,
+          state.mode === 'phone' ? h('span.sep', {}, ' · ') : null,
           h('a', { href: '#', onclick: (e) => { e.preventDefault(); session.signOut(); } }, 'Sign out')))),
     h('main.main', {},
       plainHttpBanner(state),   // DEV-532
-      h('div.masthead', {},
-        h('span', {}, h('b', {}, PRODUCT), `  ${versionLabel()}`),
-        h('span', {}, [
-          moduleLabel(state),
-          state.online === false ? 'air-gapped' : null,   // only what is wrong is said
-          state.mode === 'phone' ? 'signed in with the phone' : null,
-        ].filter(Boolean).join(' · '),
-        firmwareNote ? h('a.update-note', { href: '#/software', id: 'firmware-update' }, firmwareNote) : null,
-        managerNote ? h('a.update-note', { href: '#/software', id: 'manager-update' }, managerNote) : null)),
+      // On a phone only what needs doing stays: an update, no backend (owner, 2026-12-13).
+      // The versions are on Hardware and Software, the phone sign-in beside Sign out.
+      h(`div.masthead${!firmwareNote && !managerNote && state.online !== false ? '.calm' : ''}`, {},
+        h('span.versions', {}, h('b', {}, PRODUCT), `  ${versionLabel()}`),
+        h('span.state', {},
+          h('span.module', {}, moduleLabel(state)),
+          state.online === false ? h('span.offline', {}, moduleLabel(state) ? h('span.sep', {}, ' · ') : null, 'air-gapped') : null,   // only what is wrong is said
+          state.mode === 'phone' ? h('span.phone-mode', {}, moduleLabel(state) || state.online === false ? ' · ' : '', 'signed in with the phone') : null,
+          firmwareNote ? h('a.update-note', { href: '#/software', id: 'firmware-update' }, firmwareNote) : null,
+          managerNote ? h('a.update-note', { href: '#/software', id: 'manager-update' }, managerNote) : null)),
       content),
     modal);
   labelCells(root);

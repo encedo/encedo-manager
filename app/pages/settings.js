@@ -31,7 +31,8 @@ export function renderSettings(session, view) {
     pageHead(`${config.user || 'This module'} · ${config.hostname ?? session.currentName()}`,
       session.state.master
         ? 'Signed in with the 24 words: set a new password below. What is changed here is authorised by the master key.'
-        : 'Everything here is stored on the module. Open a section to change it; each one is saved on its own.'),
+        : 'Everything here is stored on the module. Open a section to change it; each one is saved on its own.',
+      session.state.master),
     h('div.card', {}, h('div.card-body', {}, h('div.stack-s', {},
       owner(view, config),
       password(session, view),
@@ -39,7 +40,7 @@ export function renderSettings(session, view) {
       wipe(view)))),
     h('div.card', { 'data-card': 'once' }, h('div.card-body', {}, h('div.stack-s', {},
       h('div', {}, h('h2', {}, 'Set at personalisation'),
-        h('p.soft', { style: 'font-size: 14px;' }, 'Chosen once and kept for the life of the module. To change any of it, wipe the module and personalise it again.')),
+        h('p.soft.explain', { style: 'font-size: 14px;' }, 'Chosen once and kept for the life of the module. To change any of it, wipe the module and personalise it again.')),
       name(session, view, config),
       policy(view, config),
       selfTests(session, view),
@@ -47,8 +48,8 @@ export function renderSettings(session, view) {
   ];
 }
 
-const pageHead = (title, lede = null) =>
-  h('div.page-head', {}, h('p.eyebrow', {}, 'Settings'), h('h1', {}, title), lede ? h('p', {}, lede) : null);
+const pageHead = (title, lede = null, keep = false) =>
+  h('div.page-head', {}, h('p.eyebrow', {}, 'Settings'), h('h1', {}, title), lede ? h(keep ? 'p.keep' : 'p', {}, lede) : null);
 
 /** What the last action in a section said, under its buttons. */
 function said(view, sec) {
