@@ -443,13 +443,17 @@ export class Session extends EventTarget {
    * it has them all; a PPA keychain is small enough that the page can then
    * search it without asking. A record that fails its check takes a slot and
    * is not listed.
+   *
+   * The list asks for the public keys too: a module personalised with the
+   * `pubkey_in_list` policy gives them on the `keymgmt:list` token, so opening a
+   * key needs no second token; one without the policy ignores the request.
    */
   async loadKeys() {
-    let page = await this.hem.listKeys();
+    let page = await this.hem.listKeys(undefined, { returnPubkey: true });
     const list = [...page.list];
     let next = page.offset + page.listed;
     while (next < page.total && page.listed) {
-      page = await this.hem.listKeys(undefined, { offset: next });
+      page = await this.hem.listKeys(undefined, { offset: next, returnPubkey: true });
       list.push(...page.list);
       next = page.offset + page.listed;
     }
@@ -473,8 +477,15 @@ export class Session extends EventTarget {
     }
   }
 
-  /** Type and public key of one entry; the list carries no key bytes. */
+  /**
+   * Type and public key of one entry. The list has it when the module's policy
+   * lets the list carry public keys; otherwise (or for a TLS / attestation DER
+   * record, which the list never carries) the module is asked for this key
+   * alone, on a `keymgmt:get` token.
+   */
   async keyPublic(kid) {
+    const listed = this.state.keys?.find((k) => k.kid === kid);
+    if (listed?.pubkey) return { kid, type: listed.type, pubkey: listed.pubkey, updated: listed.updated };
     const key = await this.hem.getKeyPublicInfo(undefined, kid);
     const pub = key.pubkey ?? key.der;
     return { kid, type: [...key.flags, key.type].join(','), pubkey: pub ? bytesToB64(pub) : '', updated: key.updated };
@@ -1468,6 +1479,7 @@ export function describeKey(k) {
     description: k.description ?? null,
     descrB64,
     descrHex: bytesToHex(trimField(k.description)),
+    pubkey: k.pubkey ? bytesToB64(k.pubkey) : null,   // only from a list on a module with pubkey_in_list
   };
 }
 

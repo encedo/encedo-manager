@@ -480,6 +480,40 @@ test('the device searches descriptions by prefix, and answers nothing without fa
   assert.deepEqual(await s.findKeys('no such description'), []);
 });
 
+test('the list carries the public keys when the policy allows; opening a key then asks for no other token', async () => {
+  const s = await signedIn();               // the mock module is personalised with pubkey_in_list
+  const keys = await s.loadKeys();
+  const kem = keys.find((k) => k.label === 'backup-kem');
+  assert.ok(kem.pubkey, 'an asymmetric key comes with its public half');
+  assert.equal(keys.find((k) => k.label === 'log-hmac').pubkey, null, 'a secret key has none');
+  let asked = 0;
+  const get = s.hem.getKeyPublicInfo.bind(s.hem);
+  s.hem.getKeyPublicInfo = (...a) => { asked += 1; return get(...a); };
+  const pub = await s.keyPublic(kem.kid);
+  assert.equal(pub.pubkey, kem.pubkey);
+  assert.equal(pub.type, 'PKEY,MLKEM768');
+  assert.equal(asked, 0, 'no keymgmt:get');
+});
+
+test('without the pubkey_in_list policy the list has no public keys and opening a key asks keymgmt:get', async () => {
+  const own = await ownModule({ policy: [] });
+  try {
+    const s = new Session(own.urls);
+    await s.waitForDevice({ intervalMs: 10 });
+    await s.prepare();
+    await s.signIn('demo', { remember: true });
+    const keys = await s.loadKeys();
+    assert.ok(keys.every((k) => k.pubkey === null));
+    let asked = 0;
+    const get = s.hem.getKeyPublicInfo.bind(s.hem);
+    s.hem.getKeyPublicInfo = (...a) => { asked += 1; return get(...a); };
+    const kem = keys.find((k) => k.label === 'backup-kem');
+    const pub = await s.keyPublic(kem.kid);
+    assert.ok(pub.pubkey.length > 0);
+    assert.equal(asked, 1);
+  } finally { own.server.close(); }
+});
+
 test('a key pair is created inside the module, renamed and deleted', async () => {
   const s = await signedIn();
   await s.loadKeys();

@@ -161,7 +161,10 @@ async function buildLogs(keys) {
     nonce_signed: Buffer.from(new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, signing.privateKey, Buffer.concat([Buffer.from('encedo-logger-key:v1:'), proof])))).toString('base64'),
   };
 }
-const listed = (keys) => keys.map(({ pubkey, ...rest }) => rest);   // the list endpoint has no pubkey in it
+// The list and the search leave the public key out unless asked and the policy allows it;
+// a secret key has none to give.
+const listed = (keys, withPub = false) => keys.map(({ pubkey, ...rest }) =>
+  (withPub && !/(^|,)(AES|SHA)/.test(rest.type) ? { ...rest, pubkey } : rest));
 
 /**
  * What a key may be used for, as the module reports it back in the type
@@ -180,7 +183,7 @@ const usesFor = (type, mode = null) => (type === 'ED25519' && mode?.includes('EC
 export const PHONE_PIDS = { pixel: 'UElELW1vY2stMQ==', iphone: 'UElELW1vY2stMg==' };
 const phoneDescr = (pid) => [...Buffer.from('EXTAID', 'utf8'), ...Buffer.from(pid, 'base64')];
 
-export async function createMock({ password = 'demo', eid = 'mock-eid-0001', approveAfter = 3, personalised = true, playground = false, epa = false } = {}) {
+export async function createMock({ password = 'demo', eid = 'mock-eid-0001', approveAfter = 3, personalised = true, playground = false, epa = false, policy = ['pubkey_in_search', 'pubkey_in_list'] } = {}) {
   // DEV-535: the device key (spk) is made at power-up: a reboot makes a new one.
   let devKeys = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']);
   let spk = b64(new Uint8Array(await crypto.subtle.exportKey('raw', devKeys.publicKey)));
@@ -244,7 +247,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       http_option_hsts: true,
       http_option_dosprot_mode: 0,
       ctx: 0,
-      policy: ['pubkey_in_search', 'pubkey_in_list'],
+      policy,
     },
     ccMode: 0,                   // kept from the init; GET /system/status reports it
     keys: [
@@ -558,7 +561,8 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       // /list/<offset>/<limit>[/pubkey], at most 15 a page, as the device does
       const [offset = 0, limit = 15] = p.split('/').slice(5, 7).map(Number);
       const page = state.keys.slice(offset, offset + Math.min(limit, 15));
-      return [200, { offset, deleted: 0, invalid: 0, total: state.keys.length, listed: page.length, list: listed(page) }];
+      const withPub = p.split('/')[7] === 'pubkey' && state.config.policy.includes('pubkey_in_list');
+      return [200, { offset, deleted: 0, invalid: 0, total: state.keys.length, listed: page.length, list: listed(page, withPub) }];
     }
     if (p === '/mock/api/keymgmt/search' && method === 'POST') {
       // as the firmware: without a token, only with allow_keysearch and a prefix of at least 6 bytes
