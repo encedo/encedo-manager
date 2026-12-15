@@ -1097,7 +1097,7 @@ test('a module out of the box is told by its status, and the words plus the pass
     const steps = [];
     s.addEventListener('change', () => { const st = s.state.setup?.step; if (st && steps.at(-1) !== st) steps.push(st); });
     const result = await s.personalise(FIELDS, { pollInterval: 10 });
-    assert.deepEqual(steps, ['words', 'init', 'format', 'domain', 'tls', 'done']);
+    assert.deepEqual(steps, ['words', 'init', 'domain', 'format', 'tls', 'done'], 'the name is asked for before the format');
     assert.equal(result.words.split(' ').length, 24);
     assert.equal(result.hostname, 'my.ence.do');
     assert.equal(result.rebootRequired, false, 'my.ence.do is what it answers to already');
@@ -1138,10 +1138,18 @@ test('a name of the owner\'s own waits for the e-mail click, and the module rebo
     const s = new Session(fresh.urls);
     await s.waitForDevice({ intervalMs: 10 });
     await s.prepare();
-    const statuses = [];
-    s.addEventListener('change', () => { const st = s.state.setup; if (st?.step === 'email' && statuses.at(-1) !== st.status) statuses.push(st.status); });
+    const statuses = [], steps = [], asked = [];
+    s.addEventListener('change', () => {
+      const st = s.state.setup;
+      if (st?.step === 'email' && statuses.at(-1) !== st.status) statuses.push(st.status);
+      if (st?.step && steps.at(-1) !== st.step) steps.push(st.step);
+    });
+    fresh.server.on('request', (req) => { if (/domain\/register|system\/config|system\/status/.test(req.url)) asked.push(`${req.method} ${req.url.replace(/^\/mock(broker)?/, '')}`); });
     const result = await s.personalise({ ...FIELDS, prefix: 'ann-desk', custom: true }, { pollInterval: 10 });
     assert.deepEqual(statuses, ['pending', 'email_confirmed']);
+    assert.deepEqual(steps, ['words', 'init', 'domain', 'format', 'email', 'tls', 'done'], 'the e-mail goes out before the format; after it only the click is waited for');
+    assert.ok(asked.indexOf('POST /domain/register/ann-desk') < asked.indexOf('GET /api/system/status'), 'the broker is asked before the first look at the format');
+    assert.equal(s.state.setup.early, true);
     assert.equal(result.hostname, 'ann-desk.ence.do');
     assert.equal(result.csr, 'CSR-MOCK', 'the init made the CSR the registration used');
     assert.equal(result.tls.prefix, 'ann-desk');
@@ -1149,6 +1157,27 @@ test('a name of the owner\'s own waits for the e-mail click, and the module rebo
     const { reboot, hostname } = await s.finishPersonalisation();
     assert.equal(reboot, true);
     assert.equal(hostname, 'ann-desk.ence.do');
+  } finally {
+    fresh.server.close();
+  }
+});
+
+test('a check-in the module refuses while it formats (409) leaves the backend online and the steps as they were', async () => {
+  const fresh = await freshModule();
+  try {
+    const s = new Session(fresh.urls);
+    await s.waitForDevice({ intervalMs: 10 });
+    await s.prepare();
+    assert.equal(s.state.online, true);
+    let during = null;
+    s.addEventListener('change', () => {
+      if (s.state.setup?.step === 'format' && !during) during = s.checkIn().then((answer) => ({ answer, online: s.state.online, setupOnline: s.state.setup.online }));
+    });
+    await s.personalise({ ...FIELDS, prefix: 'ann-desk', custom: true }, { pollInterval: 10 });
+    const seen = await during;
+    assert.equal(seen.answer, null, 'refused: the module is busy');
+    assert.equal(seen.online, true, 'a busy module says nothing about the backend');
+    assert.equal(seen.setupOnline, true, 'the run keeps what it started with');
   } finally {
     fresh.server.close();
   }

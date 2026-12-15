@@ -159,6 +159,9 @@ export class Session extends EventTarget {
       return health;
     } catch (e) {
       if (!(e instanceof HemError)) throw e;
+      // 409: the module is busy (formatting its drives, installing software) and answers only
+      // status and version. That says nothing about the backend: the last answer stands.
+      if (e.status === 409) return null;
       this.#set({ online: false, lastError: e });
       return null;
     }
@@ -920,7 +923,9 @@ export class Session extends EventTarget {
       const took = prev.step && prev.since ? { ...prev.took, [prev.step]: Math.round((Date.now() - prev.since) / 1000) } : prev.took;
       this.#set({ setup: { ...prev, step, status, since: Date.now(), took } });
     };
-    this.#set({ setup: { step: 'words', status: null, fields: { ...fields, hostname }, result: null, error: null } });
+    // `online` is fixed here: the steps the page lists are the ones this run takes, whatever a
+    // check-in says in the meantime
+    this.#set({ setup: { step: 'words', status: null, fields: { ...fields, hostname }, online, early: online && register, result: null, error: null } });   // `early` settled once the init answers
 
     try {
       const words = await generateMnemonic(256);
@@ -948,7 +953,22 @@ export class Session extends EventTarget {
       const init = await this.hem.initialize({ mnemonic: words }, fields.password, cfg);
       if (!init?.token) throw new HemError('The module accepted nothing', { code: 'init_failed' });
       const result = { words, token: init.token, instanceid: init.instanceid ?? null, hostname, genuine: init.genuine ?? null, csr: init.csr ?? null, tls: null, rebootRequired: !playground && hostname !== this.currentName(), ownDomain: mode === 'domain', config: null };
-      this.#set({ setup: { ...this.state.setup, result } });
+      // The name is asked for before the format (owner, 2026-12-15): the broker needs only what
+      // the init answered, its attestation and, for a name of the owner's own, the CSR. The
+      // e-mail then goes out at once and can be opened while the drives format; after the format
+      // only the click is waited for. Without an attestation from the init the SDK asks the
+      // module for one, and the module refuses everything while it formats: that name is asked
+      // for after the format, as before.
+      const where = epa ? { cname: this.currentName() } : { ip: cfg.ip };
+      const early = online && register && Boolean(result.genuine) && (!custom || Boolean(result.csr));
+      this.#set({ setup: { ...this.state.setup, result, early } });
+      let asked = null;
+      if (early) {
+        progress('domain');
+        // A refusal is kept until the format is done: the module cannot be wiped back while it formats.
+        asked = await this.hem.broker.domainRegister(prefix, { genuine: result.genuine, csr: custom ? result.csr : null, ...where })
+          .then((answer) => ({ answer }), (error) => ({ error }));
+      }
 
       progress('format');
       await this.#waitFormatted(signal);
@@ -957,9 +977,19 @@ export class Session extends EventTarget {
       try { result.config = await this.hem.getConfig(init.token); } catch (e) { if (!(e instanceof HemError)) throw e; }
 
       if (online && register) {
-        progress('domain');
-        const where = epa ? { cname: this.currentName() } : { ip: cfg.ip };
-        const tls = await this.#registerAfterInit(result, prefix, custom, where, { signal, pollInterval, onPending: (status) => progress('email', status) });
+        const onPending = (status) => progress('email', status);
+        let tls;
+        if (early) {
+          if (asked.error) throw asked.error;
+          tls = asked.answer;
+          if (!tls?.crt && tls?.id) {
+            onPending('pending');        // the e-mail went before the format: say so at once, not after the first poll
+            tls = await this.hem.broker.waitDomain(tls.id, { pollInterval, pollTimeout: 600_000, onPending, signal });
+          }
+        } else {
+          progress('domain');
+          tls = await this.hem.registerDomain(result.token, prefix, { ...where, newCertificate: custom, pollInterval, pollTimeout: 600_000, onPending, signal });
+        }
         progress('tls');
         const answer = await this.hem.setConfig(result.token, { tls });
         result.tls = tls;
@@ -971,22 +1001,6 @@ export class Session extends EventTarget {
       this.#set({ setup: { ...this.state.setup, step: 'failed', error: e } });
       throw e;
     }
-  }
-
-  /**
-   * The name under ence.do, with what the init answered: its attestation and,
-   * for a name of the owner's own, the CSR it made. A free name registers at
-   * once; the other waits for the e-mail click. Without an attestation from
-   * the init, the SDK's registerDomain fetches one from the auth challenge.
-   */
-  async #registerAfterInit(result, prefix, custom, { ip = null, cname = null }, { signal, pollInterval, onPending }) {
-    const broker = this.hem.broker;
-    if (result.genuine && (!custom || result.csr)) {
-      let tls = await broker.domainRegister(prefix, { genuine: result.genuine, csr: custom ? result.csr : null, ip, cname });
-      if (!tls?.crt && tls?.id) tls = await broker.waitDomain(tls.id, { pollInterval, pollTimeout: 600_000, onPending, signal });
-      return tls;
-    }
-    return this.hem.registerDomain(result.token, prefix, { ip, cname, newCertificate: custom, pollInterval, pollTimeout: 600_000, onPending, signal });
   }
 
   /** A PPA formats its drive after the init; `format` in the status says how far it is. */

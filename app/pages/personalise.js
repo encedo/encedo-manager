@@ -346,9 +346,13 @@ function checkStep(session, view) {
 function working(session, view) {
   const setup = session.state.setup;
   const mode = setup.fields?.nameMode ?? (setup.fields?.custom ? 'ence' : 'list');
-  const online = session.state.online === true && !session.state.playground && (mode === 'list' || mode === 'ence');   // only a name under ence.do is registered
+  // what the run was started with, not the latest check-in: a refused one must not take steps off the list
+  const online = (setup.online ?? session.state.online === true) && !session.state.playground && (mode === 'list' || mode === 'ence');   // only a name under ence.do is registered
   const custom = online && mode === 'ence';
+  const email = String(setup.fields?.email ?? '').trim();
   const order = STEPS.filter(([id]) => (online || (id !== 'domain' && id !== 'tls' && id !== 'email')) && (custom || id !== 'email') && ((session.state.model !== 'epa' && !session.state.playground) || id !== 'format'));
+  // a name asked for before the format is listed there
+  if (setup.early) order.splice(order.findIndex(([id]) => id === 'format'), 0, ...order.splice(order.findIndex(([id]) => id === 'domain'), 1));
   const current = order.findIndex(([id]) => id === setup.step);
   return h('div.card.lifted', {},
     head(session, 'step 2 of 2'),
@@ -361,10 +365,15 @@ function working(session, view) {
         const state = i < current ? 'done' : i === current ? 'now' : 'later';
         // the seconds of the running step tick (main.js repaints each second), a finished one keeps its time
         const secs = state === 'now' ? Math.floor((Date.now() - (setup.since ?? Date.now())) / 1000) : state === 'done' ? setup.took?.[id] : null;
-        // the e-mail step waits on the person: it says so; the others need no words
+        // the e-mail waits on the person: the steps say so; the others need no words. api.encedo.com
+        // answers only "pending" until the certificate is there, so after a minute the click is
+        // assumed possible and the wait explained.
+        const to = email ? `sent to ${email}` : 'sent to the address the name is registered with';
         const detail = id === 'email' && state === 'now'
-          ? (setup.status === 'email_confirmed' ? ' Confirmed. The certificate is on its way.' : ' Open the link in the e-mail from Encedo, sent to the address the name is registered with.')
-          : '';
+          ? (setup.status === 'email_confirmed' ? ' Confirmed. The certificate is on its way.'
+            : ` Open the link in the e-mail from Encedo, ${to}.${secs >= 60 ? ' Opened it already? The certificate takes a minute or two more.' : ''}`)
+          : id === 'format' && state === 'now' && custom && setup.early ? ` The e-mail from Encedo was ${to}: you can open its link now.`
+            : '';
         return h('div.step', { 'data-state': state },
           h('span.step-n', {}, state === 'done' ? '✓' : state === 'now' ? '●' : '○'),
           h('p', { style: state === 'later' ? 'color: var(--muted);' : '' }, h('b', {}, lead + (state === 'now' ? '…' : '')),

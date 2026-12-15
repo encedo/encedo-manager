@@ -134,7 +134,10 @@ function probeAgain() {
 const STATUS_EVERY_MS = 15_000;
 const CHECKIN_EVERY_MS = 5 * 60_000;
 setInterval(() => { if (session.state.phase === 'signed-in') session.pollStatus(); }, STATUS_EVERY_MS);
-setInterval(() => { if (session.state.phase !== 'probing') session.checkIn(); }, CHECKIN_EVERY_MS);
+// Not while a personalisation runs: it asks the backend itself, and the module refuses a
+// check-in (409) while it formats its drives (owner, 2026-12-15).
+const personalising = () => ['words', 'init', 'domain', 'format', 'email', 'tls'].includes(session.state.setup?.step);
+setInterval(() => { if (session.state.phase !== 'probing' && !personalising()) session.checkIn(); }, CHECKIN_EVERY_MS);
 
 session.addEventListener('change', paint);
 onRouteChange(paint);
