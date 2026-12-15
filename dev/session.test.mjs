@@ -14,7 +14,7 @@ import {
 import { filterKeys, sortKeys } from '../app/pages/keychain.js';
 import { pageOf } from '../app/table.js';
 import { parseLogFile, parseLogLine, logFileHeader, describeVerification } from '../app/logfile.js';
-import { resolveConfig, DEFAULT_HEM } from '../app/config.js';
+import { resolveConfig, ownNameUrl, DEFAULT_HEM } from '../app/config.js';
 import { HemError } from '../sdk/hem-sdk.browser.js';
 import { proofOfPersonalisation, buildPdf } from '../app/pdf.js';
 
@@ -40,6 +40,32 @@ test('config: served from a dev host the module defaults to my.ence.do, ?hem= ov
   const onDevice = { protocol: 'https:', hostname: 'my.ence.do', origin: 'https://my.ence.do', search: '' };
   assert.equal(resolveConfig(onDevice, storage).hem, 'https://my.ence.do');
   assert.equal(resolveConfig(onDevice, storage).servedFromDevice, true);
+});
+
+test('config: a module opened under another name goes to https://<its name>, only when it says so and can answer there', () => {
+  const none = { get: () => null, set: () => {}, remove: () => {} };
+  const at = (url) => { const u = new URL(url); return { protocol: u.protocol, hostname: u.hostname, origin: u.origin, pathname: u.pathname, hash: u.hash, search: u.search }; };
+  const viaMy = at('http://my.ence.do/#/keychain');
+  const cfg = resolveConfig(viaMy, none);
+  const status = { ctx: 0, https: true, hostname: 'chris.ence.do' };
+  assert.equal(ownNameUrl(cfg, status, viaMy), 'https://chris.ence.do/#/keychain', 'http://my.ence.do, the route kept');
+  const viaIp = at('http://192.168.7.1/');
+  assert.equal(ownNameUrl(resolveConfig(viaIp, none), status, viaIp), 'https://chris.ence.do/', 'by its address');
+  assert.equal(ownNameUrl(cfg, { ...status, hostname: 'Chris.ence.do.' }, viaMy), 'https://chris.ence.do/#/keychain', 'case and the root dot');
+
+  assert.equal(ownNameUrl(cfg, { ctx: 0, https: true }, viaMy), null, 'no hostname: the Host was its own name');
+  assert.equal(ownNameUrl(cfg, { ...status, https: false }, viaMy), null, 'its HTTPS server is not running');
+  assert.equal(ownNameUrl(cfg, { ...status, inited: false }, viaMy), null, 'out of the box');
+  assert.equal(ownNameUrl(resolveConfig(at('http://my.ence.do/?service=1'), none), status, at('http://my.ence.do/?service=1')), null, 'the service mode stays on http (DEV-532)');
+  assert.equal(ownNameUrl(cfg, { ...status, hostname: 'evil.example/x' }, viaMy), null, 'a host name and nothing else');
+  assert.equal(ownNameUrl(cfg, { ...status, hostname: 'localhost' }, viaMy), null, 'a name with a domain');
+  const there = at('https://chris.ence.do/');
+  assert.equal(ownNameUrl(resolveConfig(there, none), status, there), null, 'already there');
+
+  const hosted = at('https://manager.playground.ence.do/');
+  assert.equal(ownNameUrl(resolveConfig({ ...hosted, search: '?hem=https://ann.playground.ence.do' }, none), status, hosted), null, 'a page hosted elsewhere');
+  const dev = at('http://localhost:8090/?hem=http://localhost:8090/mock');
+  assert.equal(ownNameUrl(resolveConfig(dev, none), status, dev), null, 'the dev server');
 });
 
 test('config: only a page the module served is "served by the module"; ?releases= only for a module on this machine (DEV-534)', () => {

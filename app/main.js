@@ -2,7 +2,7 @@
 // shell. Every page is a render function in pages/ and a controller in views/;
 // this file is the wiring between them, the session and the browser.
 
-import { resolveConfig } from './config.js';
+import { resolveConfig, ownNameUrl } from './config.js';
 import { Session } from './session.js';
 import { currentRoute, onRouteChange } from './router.js';
 import { renderShell, askingModal, anywayModal } from './shell.js';
@@ -120,12 +120,38 @@ function probeAgain() {
     try {
       await session.waitForDevice({ signal: probeCtl.signal });
       await session.prepare();
+      if (await moveToOwnName()) return;
       session.checkRelease();   // DEV-534: once a page load, not waited for; it never throws
     } catch (e) {
       // the splash stays until the status is read: a failed read is tried again, not left there
       if (e?.code !== 'aborted') { console.error('[manager] could not reach the module', e); setTimeout(() => { if (!session.state.status) probeAgain(); }, 2000); }
     }
   })();
+}
+
+/**
+ * A module opened under a name that is not its own (http://my.ence.do, its address) goes to
+ * https://<its name>, once a page load (owner, 2026-12-15). Only when that name answers: a
+ * computer that cannot resolve it (no DNS for ence.do) stays where it is, the way in that works.
+ * The request is opaque (no-cors): it says the name resolves and its certificate is good.
+ */
+let ownNameTried = false;
+async function moveToOwnName() {
+  if (ownNameTried) return false;
+  ownNameTried = true;
+  const url = ownNameUrl(config, session.state.status);
+  if (!url) return false;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 3000);
+  try {
+    await fetch(new URL('/api/system/version', url), { mode: 'no-cors', cache: 'no-store', signal: ctl.signal });
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+  location.replace(url);
+  return true;
 }
 
 // The module's status every 15 s while signed in, and the check-in every 5

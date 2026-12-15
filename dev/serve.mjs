@@ -341,8 +341,9 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       blc: 'bafybeihmockbootloaderreleasecidnotarealoneyyyyyyyyyyyyyyyyy',
       uis: state.uis,   // the installed Manager: INSTALLED_UIS, then MANAGER_UIS once that is installed
     }];
-    // The fields a real PPA answers with — no hostname (that is in the config),
-    // a whole-degree temperature, and `ctx`, whose meaning the firmware knows.
+    // The fields a real PPA answers with: `hostname` only when the Host header does not
+    // start with the configured name (the mock is always reached as localhost, so a
+    // personalised one always says it), a whole-degree temperature, and `ctx`.
     // As the firmware: while the drives are formatted every call but status and version is 409.
     if (p.startsWith('/mock/api/') && state.formatPolls > 1 && !['/mock/api/system/status', '/mock/api/system/version'].includes(p)) return [409, { error: 'formatting' }];
     if (p === '/mock/api/system/status') {
@@ -351,6 +352,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       if (state.formatPolls > 0) format = --state.formatPolls > 1 ? 'formatting' : 'done';
       return [200, {
         ...(state.personalised ? {} : { inited: false }),
+        ...(String(req.headers.host ?? '').toLowerCase().startsWith(state.config.hostname.toLowerCase()) ? {} : { hostname: state.config.hostname }),
         ...(format ? { format } : {}),
         ctx: 0,
         uptime: Math.floor((Date.now() - state.bootAt) / 1000),

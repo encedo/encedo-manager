@@ -53,6 +53,24 @@ export function resolveConfig(loc = globalThis.location, storage = safeStorage()
   };
 }
 
+/**
+ * Where a page the module served under another name belongs (owner, 2026-12-15). The firmware
+ * puts `hostname` in its status only when the request's Host header does not start with the
+ * name it is configured with: a module personalised as chris.ence.do and opened as
+ * http://my.ence.do, or by its address, says so - and its https name is the one with the
+ * certificate. Null for a page hosted elsewhere or on this machine, a module out of the box,
+ * the service mode (plain http on purpose, DEV-532), a module whose HTTPS server is not
+ * running (`https: false`), and anything that is not a plain host name.
+ */
+export function ownNameUrl(config, status, loc = globalThis.location) {
+  if (!config?.servedFromDevice || !config.servedByModule || config.service || !status || !loc) return null;
+  if ('inited' in status || status.https === false) return null;
+  const name = typeof status.hostname === 'string' ? status.hostname.trim().toLowerCase().replace(/\.$/, '') : '';
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(name)) return null;
+  if (loc.protocol === 'https:' && loc.hostname?.toLowerCase() === name) return null;
+  return `https://${name}${loc.pathname || '/'}${loc.hash ?? ''}`;
+}
+
 function sameOrigin(url, loc) {
   try { return Boolean(loc?.origin) && new URL(url).origin === loc.origin; } catch { return false; }
 }
