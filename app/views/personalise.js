@@ -1,7 +1,7 @@
 // Personalising a module out of the box: the form, the steps, the proof.
 
 import { h } from '../ui.js';
-import { describeError, isPrefix, isOwnDomain, isEmail, ipProblem, toPem, parseStorage, sectorsToGb, gbToSectors, storageMode, parseStorageMode, checkOrigin, originAllows, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, DEFAULT_IP, POLICIES, bridgeName } from '../session.js';
+import { describeError, isPrefix, isOwnDomain, isEmail, ipProblem, toPem, parseStorage, sectorsToGb, gbToSectors, storageMode, parseStorageMode, checkOrigin, originAllows, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, DEFAULT_IP, POLICIES, bridgeName, firmwareAtLeast, BRIDGE_FIRMWARE } from '../session.js';
 import { VERSION } from '../version.js';
 import { assessPassword, ENFORCE_MIN } from '../passmeter.js';
 import { proofOfPersonalisation } from '../pdf.js';
@@ -75,8 +75,8 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
     /** A name or domain of the owner's own needs an e-mail, its owner; a name from the list does not. */
     needsEmail() { const m = view.mode(); return m === 'ence' || m === 'domain'; },
     hasDrives() { return !view.epa && !session.state.playground; },
-    /** The second name bridge mode gives: only a PPA with a name of the owner's own under ence.do has one. */
-    bridgeName() { return view.mode() === 'ence' && view.hasDrives() ? bridgeName(view.hostname(), view.predefs) : null; },
+    /** The second name bridge mode gives: only a PPA with a name of the owner's own under ence.do has one, on a firmware that keeps the flag. */
+    bridgeName() { return view.mode() === 'ence' && view.hasDrives() && firmwareAtLeast(session.state.version?.fwv, BRIDGE_FIRMWARE) ? bridgeName(view.hostname(), view.predefs) : null; },
     /** The one record a domain of the owner's own needs in their DNS. */
     dnsRecord() {
       const name = view.form.domain.trim().toLowerCase() || 'hsm.example.com';

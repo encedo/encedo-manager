@@ -1296,6 +1296,22 @@ export const POLICIES = [
  * version ends in `-sim`. Its name, certificate and network are the
  * playground's, so personalisation leaves them as they are.
  */
+/** The first firmware that keeps the bridge-mode flag (DEV-544). */
+export const BRIDGE_FIRMWARE = '1.4.0';
+
+/**
+ * Whether the firmware the module runs is `min` or later. fwv is the module's own text
+ * ('Encedo nGINE FW v1.4.0'); a suffix (-sim, a development build) does not count against it.
+ * False when there is no version in it.
+ */
+export function firmwareAtLeast(fwv, min) {
+  const m = /(?:^|[^\d.])(\d+)\.(\d+)\.(\d+)/.exec(String(fwv ?? ''));
+  if (!m) return false;
+  const have = m.slice(1).map(Number), want = String(min).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if (have[i] !== want[i]) return have[i] > want[i];
+  return true;
+}
+
 export const isPlayground = (version) => /-sim$/i.test(String(version?.fwv ?? '').trim());
 
 /** The address every name under ence.do the broker hands out points at, and the one a module comes with. */

@@ -60,16 +60,17 @@ export function resolveConfig(loc = globalThis.location, storage = safeStorage()
  * http://my.ence.do, or by its address, says so - and its https name is the one with the
  * certificate. Null for a page hosted elsewhere or on this machine, a module out of the box,
  * the service mode (plain http on purpose, DEV-532), a module whose HTTPS server is not
- * running (`https: false`), and anything that is not a plain host name. Only from a page on
- * plain http (owner, 2026-12-19): over https the page is at a name the certificate holds, such
- * as the bridge name chris.go.ence.do, and stays there.
+ * running (`https: false`), anything that is not a plain host name, and a page already at
+ * https://<that name> (so a firmware that names itself cannot make the page reload for ever).
+ * Over http and https alike (owner, 2026-12-19): which names are the module's own is the
+ * firmware's to say - it leaves `hostname` out for the bridge name, chris.go.ence.do.
  */
 export function ownNameUrl(config, status, loc = globalThis.location) {
   if (!config?.servedFromDevice || !config.servedByModule || config.service || !status || !loc) return null;
   if ('inited' in status || status.https === false) return null;
   const name = typeof status.hostname === 'string' ? status.hostname.trim().toLowerCase().replace(/\.$/, '') : '';
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(name)) return null;
-  if (loc.protocol !== 'http:') return null;
+  if (loc.protocol === 'https:' && String(loc.hostname ?? '').toLowerCase() === name) return null;
   return `https://${name}${loc.pathname || '/'}${loc.hash ?? ''}`;
 }
 

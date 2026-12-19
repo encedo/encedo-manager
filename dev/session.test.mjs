@@ -9,7 +9,7 @@ import {
   isUnpersonalised, storageMode, parseStorageMode, gbToSectors, sectorsToGb, isPrefix, isPlayground, pairLink, versionNumber, SIGNIN_SCOPE, USER_SCOPE,
   describeKey, asciiText, parseKeyBytes, buildShareCode, shareCodeText, parseShareCode,
   toB64Text, asB64Field, asLabel, isAsciiLabel, bytesToB64, b64ByteLength, textByteLength,
-  DESCR_BYTES, LABEL_CHARS, originAllows, checkOrigin, defaultOrigin, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, ipProblem, isOwnDomain, isEmail, certificateDer, toPem, bridgeName,
+  DESCR_BYTES, LABEL_CHARS, originAllows, checkOrigin, defaultOrigin, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, ipProblem, isOwnDomain, isEmail, certificateDer, toPem, bridgeName, firmwareAtLeast, BRIDGE_FIRMWARE,
 } from '../app/session.js';
 import { filterKeys, sortKeys } from '../app/pages/keychain.js';
 import { pageOf } from '../app/table.js';
@@ -61,8 +61,14 @@ test('config: a module opened under another name goes to https://<its name>, onl
   assert.equal(ownNameUrl(cfg, { ...status, hostname: 'localhost' }, viaMy), null, 'a name with a domain');
   const there = at('https://chris.ence.do/');
   assert.equal(ownNameUrl(resolveConfig(there, none), status, there), null, 'already there');
+  const httpsMy = at('https://my.ence.do/#/keychain');
+  assert.equal(ownNameUrl(resolveConfig(httpsMy, none), status, httpsMy), 'https://chris.ence.do/#/keychain', 'https://my.ence.do goes too');
+  const httpsIp = at('https://192.168.7.1/');
+  assert.equal(ownNameUrl(resolveConfig(httpsIp, none), status, httpsIp), 'https://chris.ence.do/', 'and https by its address');
+  const thereCase = at('https://Chris.ence.do/');
+  assert.equal(ownNameUrl(resolveConfig(thereCase, none), { ...status, hostname: 'chris.ence.do.' }, thereCase), null, 'already there, whatever the case: no reload for ever');
   const bridge = at('https://chris.go.ence.do/#/keychain');
-  assert.equal(ownNameUrl(resolveConfig(bridge, none), { ...status }, bridge), null, 'over https, at a name the certificate holds (the bridge): it stays');
+  assert.equal(ownNameUrl(resolveConfig(bridge, none), { ctx: 0, https: true }, bridge), null, 'the bridge name: the firmware leaves hostname out, so it stays');
 
   const hosted = at('https://manager.playground.ence.do/');
   assert.equal(ownNameUrl(resolveConfig({ ...hosted, search: '?hem=https://ann.playground.ence.do' }, none), status, hosted), null, 'a page hosted elsewhere');
@@ -1081,6 +1087,14 @@ test('bridge mode: the same prefix under go.ence.do, only for a name of the owne
   assert.equal(bridgeName('a.b.ence.do', list), null, 'one label in front of ence.do');
   assert.equal(bridgeName('ann.playground.ence.do', list), null, 'the playground');
   assert.equal(bridgeName(undefined, list), null);
+  assert.equal(firmwareAtLeast('Encedo nGINE FW v1.4.0', BRIDGE_FIRMWARE), true);
+  assert.equal(firmwareAtLeast('Encedo nGINE FW v1.4.0-sim', BRIDGE_FIRMWARE), true, 'a suffix does not count');
+  assert.equal(firmwareAtLeast('Encedo nGINE FW v1.10.0', BRIDGE_FIRMWARE), true, 'numbers, not text');
+  assert.equal(firmwareAtLeast('Encedo nGINE FW v2.0.0', BRIDGE_FIRMWARE), true);
+  assert.equal(firmwareAtLeast('Encedo nGINE FW v1.3.2', BRIDGE_FIRMWARE), false, 'a firmware that ignores the flag');
+  assert.equal(firmwareAtLeast('Encedo nGINE FW v1.3.1-sim', BRIDGE_FIRMWARE), false);
+  assert.equal(firmwareAtLeast('v2.5.0+mock', BRIDGE_FIRMWARE), true);
+  assert.equal(firmwareAtLeast(undefined, BRIDGE_FIRMWARE), false, 'no version: not offered');
 });
 
 test('the origin list is read as the firmware reads it, and kept from shutting this Manager out', () => {
