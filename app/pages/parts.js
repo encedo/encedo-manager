@@ -65,8 +65,12 @@ export function fold(open, key, title, tag, sum, inside, { className = '' } = {}
 export const laterTag = () => h('span.tag', {}, 'change later');
 export const onceTag = () => h('span.tag.once', {}, 'set once');
 
-/** What bridge mode gives, under its switch. */
-export const bridgeNote = (name) => h('p.say', {}, 'Bridge mode: also reachable as ', h('span.mono', {}, name), ', through Encedo’s bridge, from anywhere. The module puts both names in its certificate.');
+/**
+ * What bridge mode gives, under its switch. The firmware puts the second name in a CSR
+ * only when one is made: at personalisation, yes; turned on later, with the next one.
+ */
+export const bridgeNote = (name, { later = false } = {}) => h('p.say', {}, 'Bridge mode: also reachable as ', h('span.mono', {}, name), ', through Encedo’s bridge, from anywhere. ',
+  later ? 'The next certificate the module asks for carries both names.' : 'The module puts both names in its certificate.');
 
 /** A switch with its name and (?), from HELP. */
 export const switchRow = (key, on, onchange, { disabled = false, name = HELP[key][0] } = {}) =>

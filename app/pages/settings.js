@@ -149,7 +149,7 @@ function options(view, config, ppa) {
   return fold(view.open, 'options', 'Options', null, sum,
     saving(view, 'options', () => view.saveOptions(), [
       h('div.switch-group', {}, [...keys, 'hsts'].map((k) => switchRow(k, d[k], (v) => { d[k] = v; show(); }))),
-      bridge ? bridgeNote(bridge) : null,
+      bridge ? bridgeNote(bridge, { later: true }) : null,
       h('div.field', {}, h('span.field-label', {}, labelled('Allowed web origins', 'origin')), origins),
       h('div.field', {}, h('span.field-label', {}, labelled('DoS guard', 'dosprot')), levels,
         h('span.say', {}, 'How long a client has to send its request headers before the connection is closed.')),
