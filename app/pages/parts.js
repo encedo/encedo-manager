@@ -15,6 +15,7 @@ export const HELP = {
   ip: ['Address on the USB network', 'The module’s own address. With a name of your own, change it when it collides with one of your networks; a prefix length may follow, as in 10.7.0.1/24.', 'later', 'cfg.ip'],
   trusted_ts: ['Time from Encedo', 'The module has no clock after a power-up. With this on, it takes the time from api.encedo.com at check-in.', 'later', 'cfg.trusted_ts'],
   trusted_backend: ['Remote management', 'Lets the backend carry instructions to this module, such as reporting it stolen or a remote wipe. Nothing goes through unless you ask for it.', 'later', 'cfg.trusted_backend'],
+  allow_bridge: ['Bridge mode', 'The module answers at the same name under go.ence.do as well, through Encedo’s bridge, from anywhere, not only over USB. Off, it refuses a request to that name.', 'later', 'cfg.allow_bridge'],
   allow_keysearch: ['Key search without a token', 'An application can look a key up by its description before it signs in.', 'later', 'cfg.allow_keysearch'],
   raw_ecdh_enabled: ['Raw ECDH', 'ECDH may hand back the raw shared secret, not only a key derived from it inside the module. Some protocols need it; the secret then leaves the module.', 'once', 'cfg.policy · raw_ecdh_enabled'],
   pubkey_in_search: ['Public keys in a search', 'A key search may return the public half of each key it finds.', 'once', 'cfg.policy · pubkey_in_search'],
@@ -63,6 +64,9 @@ export function fold(open, key, title, tag, sum, inside, { className = '' } = {}
 }
 export const laterTag = () => h('span.tag', {}, 'change later');
 export const onceTag = () => h('span.tag.once', {}, 'set once');
+
+/** What bridge mode gives, under its switch. */
+export const bridgeNote = (name) => h('p.say', {}, 'Bridge mode: also reachable as ', h('span.mono', {}, name), ', through Encedo’s bridge, from anywhere. The module puts both names in its certificate.');
 
 /** A switch with its name and (?), from HELP. */
 export const switchRow = (key, on, onchange, { disabled = false, name = HELP[key][0] } = {}) =>

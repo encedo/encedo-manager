@@ -7,7 +7,7 @@ import { versionLabel, PRODUCT } from '../version.js';
 import { describeError, sectorsToGb, parseStorage, formatBytes, POLICIES, isOwnDomain, isEmail, ipProblem } from '../session.js';
 import { assessPassword } from '../passmeter.js';
 import { progressBody } from './software.js';
-import { HELP, LOCK, CC_TESTS, ccSummary, q, labelled, onSum, fold, laterTag, onceTag, switchRow, drivesEditor, drivesSummary, originEditor } from './parts.js';
+import { HELP, LOCK, CC_TESTS, ccSummary, q, labelled, onSum, fold, laterTag, onceTag, switchRow, drivesEditor, drivesSummary, originEditor, bridgeNote } from './parts.js';
 
 /** What the module is doing, in the order it does it, for the progress list. */
 const STEPS = [
@@ -271,9 +271,11 @@ function ownName(session, view, refresh) {
 function settingsStep(session, view, refresh) {
   const f = view.form;
   const policy = new Set(f.policy ?? []);
+  const bridge = view.bridgeName();
+  const opts = ['trusted_ts', 'trusted_backend', 'allow_keysearch', ...(bridge ? ['allow_bridge'] : [])];
   const optSum = h('span.sum'), polSum = h('span.sum'), dnsSum = h('span.sum'), ccSum = h('span.sum');
   const showSums = () => {
-    optSum.textContent = onSum(['trusted_ts', 'trusted_backend', 'allow_keysearch'].map((k) => [HELP[k][0], f[k]]));
+    optSum.textContent = onSum(opts.map((k) => [HELP[k][0], f[k]]));
     polSum.textContent = onSum(POLICIES.map(([k]) => [HELP[k][0], policy.has(k)]));
     dnsSum.textContent = `DNS ${f.dnsd ? 'on' : 'off'}`;
     ccSum.textContent = ccSummary(f.cc_mode);
@@ -281,8 +283,9 @@ function settingsStep(session, view, refresh) {
   const row = (key, on, set) => switchRow(key, on, (v) => { set(v); showSums(); });
   showSums();
   return h('div.stack-s', {},
-    fold(view.open, 'options', 'Options', laterTag(), optSum,
-      h('div.switch-group', {}, ['trusted_ts', 'trusted_backend', 'allow_keysearch'].map((k) => row(k, f[k], (v) => { f[k] = v; })))),
+    fold(view.open, 'options', 'Options', laterTag(), optSum, [
+      h('div.switch-group', {}, opts.map((k) => row(k, f[k], (v) => { f[k] = v; }))),
+      bridge ? bridgeNote(bridge) : null]),
     view.hasDrives() ? fold(view.open, 'usb', 'USB network', laterTag(), dnsSum,
       h('div.switch-group', {}, row('dnsd', f.dnsd, (v) => { f.dnsd = v; }))) : null,
     fold(view.open, 'policy', 'Key policy', onceTag(), polSum,
@@ -337,7 +340,8 @@ function checkStep(session, view) {
     section('You', 'you', [['Name', f.user.trim()], ['E-mail', f.email.trim() || h('span.muted', {}, 'none')], ['Password', '••••••••••']]),
     session.state.playground ? null : section('Name', 'name', nameRows),
     section('Changeable options', 'settings', [['Time from Encedo', yes(f.trusted_ts)], ['Remote management', yes(f.trusted_backend)], ['Key search, no token', yes(f.allow_keysearch)],
-      ...(view.hasDrives() ? [['DNS on USB', yes(f.dnsd)]] : []), ['Web origins', h('span.mono', {}, view.origin())]]),
+      ...(view.hasDrives() ? [['DNS on USB', yes(f.dnsd)]] : []),
+      ...(view.bridgeName() ? [['Bridge mode', f.allow_bridge ? h('span', {}, 'on', h('span.muted', {}, ' · also '), h('span.mono', {}, view.bridgeName())) : yes(false)]] : []), ['Web origins', h('span.mono', {}, view.origin())]]),
     section('Permanent', 'settings', [['Key policy', pol], ['Self-tests', ccSummary(f.cc_mode)], ...disk], h('span.tag.once', {}, 'cannot change later')));
 }
 

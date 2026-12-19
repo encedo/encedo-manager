@@ -9,7 +9,7 @@ import {
   isUnpersonalised, storageMode, parseStorageMode, gbToSectors, sectorsToGb, isPrefix, isPlayground, pairLink, versionNumber, SIGNIN_SCOPE, USER_SCOPE,
   describeKey, asciiText, parseKeyBytes, buildShareCode, shareCodeText, parseShareCode,
   toB64Text, asB64Field, asLabel, isAsciiLabel, bytesToB64, b64ByteLength, textByteLength,
-  DESCR_BYTES, LABEL_CHARS, originAllows, checkOrigin, defaultOrigin, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, ipProblem, isOwnDomain, isEmail, certificateDer, toPem,
+  DESCR_BYTES, LABEL_CHARS, originAllows, checkOrigin, defaultOrigin, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, ipProblem, isOwnDomain, isEmail, certificateDer, toPem, bridgeName,
 } from '../app/session.js';
 import { filterKeys, sortKeys } from '../app/pages/keychain.js';
 import { pageOf } from '../app/table.js';
@@ -61,6 +61,8 @@ test('config: a module opened under another name goes to https://<its name>, onl
   assert.equal(ownNameUrl(cfg, { ...status, hostname: 'localhost' }, viaMy), null, 'a name with a domain');
   const there = at('https://chris.ence.do/');
   assert.equal(ownNameUrl(resolveConfig(there, none), status, there), null, 'already there');
+  const bridge = at('https://chris.go.ence.do/#/keychain');
+  assert.equal(ownNameUrl(resolveConfig(bridge, none), { ...status }, bridge), null, 'over https, at a name the certificate holds (the bridge): it stays');
 
   const hosted = at('https://manager.playground.ence.do/');
   assert.equal(ownNameUrl(resolveConfig({ ...hosted, search: '?hem=https://ann.playground.ence.do' }, none), status, hosted), null, 'a page hosted elsewhere');
@@ -1068,6 +1070,19 @@ const FIELDS = {
   origin: 'my.ence.do *.encedo.com *.onchato.com encedo.github.io',
 };
 
+test('bridge mode: the same prefix under go.ence.do, only for a name of the owner\'s own under ence.do', () => {
+  const list = ['my', 'dev', 'devel', 'moje'];
+  assert.equal(bridgeName('chris.ence.do', list), 'chris.go.ence.do');
+  assert.equal(bridgeName('Chris.ence.do ', list), 'chris.go.ence.do', 'case and spaces');
+  assert.equal(bridgeName('my.ence.do', list), null, 'a name off the list is everyone\'s');
+  assert.equal(bridgeName('chris.ence.do', []), null, 'the list not known: not offered');
+  assert.equal(bridgeName('chris.ence.do', null), null);
+  assert.equal(bridgeName('hsm.example.com', list), null, 'a domain outside ence.do');
+  assert.equal(bridgeName('a.b.ence.do', list), null, 'one label in front of ence.do');
+  assert.equal(bridgeName('ann.playground.ence.do', list), null, 'the playground');
+  assert.equal(bridgeName(undefined, list), null);
+});
+
 test('the origin list is read as the firmware reads it, and kept from shutting this Manager out', () => {
   assert.equal(originAllows('*.encedo.com', 'my.encedo.com'), true);
   assert.equal(originAllows('*.encedo.com', 'encedo.com'), false, '*. needs exactly one more label');
@@ -1122,8 +1137,9 @@ test('a module out of the box is told by its status, and the words plus the pass
 
     const steps = [];
     s.addEventListener('change', () => { const st = s.state.setup?.step; if (st && steps.at(-1) !== st) steps.push(st); });
-    const result = await s.personalise(FIELDS, { pollInterval: 10 });
+    const result = await s.personalise({ ...FIELDS, allow_bridge: true }, { pollInterval: 10 });
     assert.deepEqual(steps, ['words', 'init', 'domain', 'format', 'tls', 'done'], 'the name is asked for before the format');
+    assert.equal(result.config.allow_bridge, false, 'a name off the list has no bridge: the flag is not sent');
     assert.equal(result.words.split(' ').length, 24);
     assert.equal(result.hostname, 'my.ence.do');
     assert.equal(result.rebootRequired, false, 'my.ence.do is what it answers to already');
@@ -1171,8 +1187,9 @@ test('a name of the owner\'s own waits for the e-mail click, and the module rebo
       if (st?.step && steps.at(-1) !== st.step) steps.push(st.step);
     });
     fresh.server.on('request', (req) => { if (/domain\/register|system\/config|system\/status/.test(req.url)) asked.push(`${req.method} ${req.url.replace(/^\/mock(broker)?/, '')}`); });
-    const result = await s.personalise({ ...FIELDS, prefix: 'ann-desk', custom: true }, { pollInterval: 10 });
+    const result = await s.personalise({ ...FIELDS, prefix: 'ann-desk', custom: true, allow_bridge: true }, { pollInterval: 10 });
     assert.deepEqual(statuses, ['pending', 'email_confirmed']);
+    assert.equal(result.config.allow_bridge, true, 'bridge mode goes to the module with a name of the owner\'s own');
     assert.deepEqual(steps, ['words', 'init', 'domain', 'format', 'email', 'tls', 'done'], 'the e-mail goes out before the format; after it only the click is waited for');
     assert.ok(asked.indexOf('POST /domain/register/ann-desk') < asked.indexOf('GET /api/system/status'), 'the broker is asked before the first look at the format');
     assert.equal(s.state.setup.early, true);

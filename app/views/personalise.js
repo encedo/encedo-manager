@@ -1,7 +1,7 @@
 // Personalising a module out of the box: the form, the steps, the proof.
 
 import { h } from '../ui.js';
-import { describeError, isPrefix, isOwnDomain, isEmail, ipProblem, toPem, parseStorage, sectorsToGb, gbToSectors, storageMode, parseStorageMode, checkOrigin, originAllows, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, DEFAULT_IP, POLICIES } from '../session.js';
+import { describeError, isPrefix, isOwnDomain, isEmail, ipProblem, toPem, parseStorage, sectorsToGb, gbToSectors, storageMode, parseStorageMode, checkOrigin, originAllows, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, DEFAULT_IP, POLICIES, bridgeName } from '../session.js';
 import { VERSION } from '../version.js';
 import { assessPassword, ENFORCE_MIN } from '../passmeter.js';
 import { proofOfPersonalisation } from '../pdf.js';
@@ -33,6 +33,7 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
         disk0Gb: Math.max(1, Math.min(totalGb - 1, Math.round(totalGb / 4) || 1)),
         show: true, rw: true, xts: false,
         trusted_ts: true, trusted_backend: true, allow_keysearch: true, dnsd: false,
+        allow_bridge: false,     // bridge mode: off until the owner asks for it (it reaches the module from anywhere)
         cc_mode: 4,              // the temperature test off (owner, 2026-12-06); 0 would be CC mode
         policy: ['pubkey_in_search', 'pubkey_in_list'],
         origins: [...(session.state.playground ? PLAYGROUND_ORIGINS : DEFAULT_ORIGINS)],   // what the owner keeps on the list; this page and the module's name go in front when it does not let them in
@@ -74,6 +75,8 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
     /** A name or domain of the owner's own needs an e-mail, its owner; a name from the list does not. */
     needsEmail() { const m = view.mode(); return m === 'ence' || m === 'domain'; },
     hasDrives() { return !view.epa && !session.state.playground; },
+    /** The second name bridge mode gives: only a PPA with a name of the owner's own under ence.do has one. */
+    bridgeName() { return view.mode() === 'ence' && view.hasDrives() ? bridgeName(view.hostname(), view.predefs) : null; },
     /** The one record a domain of the owner's own needs in their DNS. */
     dnsRecord() {
       const name = view.form.domain.trim().toLowerCase() || 'hsm.example.com';
@@ -203,6 +206,7 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
         storage_mode: storageMode({ show: f.show, rw: f.rw, xts: f.xts }),
         trusted_ts: f.trusted_ts, trusted_backend: f.trusted_backend, allow_keysearch: f.allow_keysearch,
         dnsd: view.hasDrives() && Boolean(f.dnsd), cc_mode: f.cc_mode ?? 0,
+        ...(view.bridgeName() ? { allow_bridge: Boolean(f.allow_bridge) } : {}),
         policy: f.policy ?? [],
         origin: view.origin().trim(),
       };
@@ -264,7 +268,7 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
         hardware: version?.hwv, firmware: version?.fwv,
         certificate: r.ownDomain ? (r.tls ? 'own, imported' : 'own, to be imported') : playground ? 'the playground’s' : r.tls ? 'issued by Encedo' : 'none yet',
         usb: model === 'epa' || playground ? null : f.ip, technical: model === 'epa' ? session.currentName() : null,
-        options: [['Time from Encedo', f.trusted_ts], ['Remote management', f.trusted_backend], ['Key search, no token', f.allow_keysearch], ...(view.hasDrives() ? [['DNS on USB', f.dnsd]] : [])],
+        options: [['Time from Encedo', f.trusted_ts], ['Remote management', f.trusted_backend], ['Key search, no token', f.allow_keysearch], ...(view.hasDrives() ? [['DNS on USB', f.dnsd]] : []), ...(typeof f.allow_bridge === 'boolean' ? [['Bridge mode', f.allow_bridge]] : [])],
         origin: f.origin,
         policy: [...POLICIES.map(([k, label]) => [label, (f.policy ?? []).includes(k)]), ['CC mode, all self-tests', !(f.cc_mode ?? 0)]],
         disks, words: r.words, version: VERSION,

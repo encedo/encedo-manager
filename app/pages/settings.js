@@ -5,7 +5,7 @@
 
 import { POLICIES, parseStorageMode, isOwnDomain } from '../session.js';
 import { h, field, passwordInput, strengthMeter, sameAs } from '../ui.js';
-import { HELP, CC_TESTS, ccSummary, labelled, onSum, fold, switchRow, drivesSummary, originEditor } from './parts.js';
+import { HELP, CC_TESTS, ccSummary, labelled, onSum, fold, switchRow, drivesSummary, originEditor, bridgeNote } from './parts.js';
 
 /** DoS guard: 0 off, 1..4 s for the whole header block (http_option_dosprot_mode). */
 const DOS_LEVELS = [[0, 'off'], [1, '1 s'], [2, '2 s'], [3, '3 s'], [4, '4 s']];
@@ -131,7 +131,8 @@ const TRUST = ['trusted_ts', 'trusted_backend', 'allow_keysearch'];
 
 function options(view, config, ppa) {
   const d = view.draft('options');
-  const keys = ppa ? [...TRUST, 'dnsd'] : TRUST;
+  const bridge = view.bridgeName();
+  const keys = [...TRUST, ...(ppa ? ['dnsd'] : []), ...(bridge ? ['allow_bridge'] : [])];
   const sum = h('span.sum');
   const show = () => { sum.textContent = `${[...keys, 'hsts'].filter((k) => d[k]).length} of ${keys.length + 1} on · ${view.fixedOrigins().length + d.origins.length} web origins · DoS guard ${dosLabel(d.dos)}`; };
   const levels = h('div.levels', { role: 'group', 'aria-label': 'DoS guard' }, DOS_LEVELS.map(([v, t]) =>
@@ -148,6 +149,7 @@ function options(view, config, ppa) {
   return fold(view.open, 'options', 'Options', null, sum,
     saving(view, 'options', () => view.saveOptions(), [
       h('div.switch-group', {}, [...keys, 'hsts'].map((k) => switchRow(k, d[k], (v) => { d[k] = v; show(); }))),
+      bridge ? bridgeNote(bridge) : null,
       h('div.field', {}, h('span.field-label', {}, labelled('Allowed web origins', 'origin')), origins),
       h('div.field', {}, h('span.field-label', {}, labelled('DoS guard', 'dosprot')), levels,
         h('span.say', {}, 'How long a client has to send its request headers before the connection is closed.')),

@@ -1,7 +1,7 @@
 // Settings: what each section has typed, and what its button does. A section
 // sends only its own fields; what the module made of them is read back.
 
-import { describeError, isEmail, checkOrigin, originAllows, sectorsToGb, parseStorage, parseStorageMode } from '../session.js';
+import { describeError, isEmail, checkOrigin, originAllows, sectorsToGb, parseStorage, parseStorageMode, bridgeName } from '../session.js';
 import { assessPassword, ENFORCE_MIN } from '../passmeter.js';
 
 export function createSettingsView({ session, paint, probeAgain }) {
@@ -15,6 +15,22 @@ export function createSettingsView({ session, paint, probeAgain }) {
 
     hasDrives() { return session.state.model !== 'epa' && !session.state.playground; },
 
+    predefs: null,         // the broker's names, asked once the backend answers
+    /**
+     * The second name bridge mode gives, or null when the switch is not shown: a firmware
+     * that keeps the flag reports allow_bridge; only a PPA with a name of the owner's own
+     * under ence.do has one, and that needs the broker's list (not known, not shown).
+     */
+    bridgeName() {
+      const c = session.state.config;
+      if (!view.hasDrives() || typeof c?.allow_bridge !== 'boolean') return null;
+      if (view.predefs === null && session.state.online === true) {
+        view.predefs = [];
+        session.domainPredefs().then(({ names }) => { view.predefs = names; if (names.length) paint(); }, () => {});
+      }
+      return bridgeName(c.hostname, view.predefs);
+    },
+
     /** A section's fields, as typed so far, or as the module has them. */
     draft(sec) {
       if (view.drafts[sec]) return view.drafts[sec];
@@ -23,7 +39,7 @@ export function createSettingsView({ session, paint, probeAgain }) {
         owner: () => ({ user: c.user ?? '', email: c.email ?? '' }),
         password: () => ({ current: '', next: '', again: '' }),
         options: () => ({
-          trusted_ts: Boolean(c.trusted_ts), trusted_backend: Boolean(c.trusted_backend), allow_keysearch: Boolean(c.allow_keysearch), dnsd: Boolean(c.dnsd),
+          trusted_ts: Boolean(c.trusted_ts), trusted_backend: Boolean(c.trusted_backend), allow_keysearch: Boolean(c.allow_keysearch), dnsd: Boolean(c.dnsd), allow_bridge: Boolean(c.allow_bridge),
           origins: String(c.origin ?? '').split(/\s+/).filter(Boolean),
           hsts: c.http_option_hsts !== false, dos: Number(c.http_option_dosprot_mode ?? 0),   // the web server (owner, 2026-12-06: under Options)
         }),
@@ -99,6 +115,7 @@ export function createSettingsView({ session, paint, probeAgain }) {
       const patch = { trusted_ts: d.trusted_ts, trusted_backend: d.trusted_backend, allow_keysearch: d.allow_keysearch, origin,
         http_option_hsts: d.hsts, http_option_dosprot_mode: d.dos };
       if (view.hasDrives()) patch.dnsd = d.dnsd;
+      if (view.bridgeName()) patch.allow_bridge = d.allow_bridge;
       return view.send('options', patch);
     },
 

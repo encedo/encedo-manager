@@ -950,6 +950,8 @@ export class Session extends EventTarget {
       if (custom) cfg.gen_csr = true;
       const policy = (fields.policy ?? []).filter((p) => POLICIES.some(([name]) => name === p));
       if (policy.length) cfg.policy = policy;
+      // only offered for a name of the owner's own on a PPA; otherwise the init is as it was
+      if (mode === 'ence' && !epa && typeof fields.allow_bridge === 'boolean') cfg.allow_bridge = fields.allow_bridge;
       const init = await this.hem.initialize({ mnemonic: words }, fields.password, cfg);
       if (!init?.token) throw new HemError('The module accepted nothing', { code: 'init_failed' });
       const result = { words, token: init.token, instanceid: init.instanceid ?? null, hostname, genuine: init.genuine ?? null, csr: init.csr ?? null, tls: null, rebootRequired: !playground && hostname !== this.currentName(), ownDomain: mode === 'domain', config: null };
@@ -1407,6 +1409,22 @@ export function toPem(b64, label = 'CERTIFICATE REQUEST') {
 }
 
 export const isPrefix = (value) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(String(value ?? ''));
+
+/**
+ * Bridge mode (owner, 2026-12-19): a PPA with a name of its owner's own under
+ * ence.do also answers at the same prefix under go.ence.do, through Encedo's
+ * bridge. The firmware keeps the flag (cfg.allow_bridge, changeable like
+ * trusted_ts), puts both names in its CSR and refuses a request to the second
+ * name while the flag is off; the Manager only passes the flag on. A name off
+ * the broker's list is shared by every module, so it has no bridge name; nor has
+ * one when the list is not known (`predefs` empty).
+ */
+export const BRIDGE_ZONE = 'go.ence.do';
+export function bridgeName(hostname, predefs) {
+  const m = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.ence\.do$/.exec(String(hostname ?? '').trim().toLowerCase());
+  if (!m || !Array.isArray(predefs) || !predefs.length || predefs.includes(m[1])) return null;
+  return `${m[1]}.${BRIDGE_ZONE}`;
+}
 
 /** status.storage is ["<512-byte sectors>:<state>", ...]; state is '-', 'ro' ('r') or 'rw'. */
 export function parseStorage(status) {

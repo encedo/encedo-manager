@@ -244,6 +244,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       eid_sign: 'bW9jayBpbnN0YW5jZSBsb2cga2V5',   // eid comes from the mock's own (the salt of the password)
       ip: '192.168.7.1/24',
       dnsd: false,
+      allow_bridge: false,       // bridge mode (owner, 2026-12-19): kept and reported, nothing else
       http_option_hsts: true,
       http_option_dosprot_mode: 0,
       ctx: 0,
@@ -274,7 +275,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
     user: '', email: '', hostname: 'my.ence.do', origin: '*', trusted_ts: true, trusted_backend: true,
     allow_keysearch: false, storage_mode: 0x51, storage_disk0size: 8388608, storage_capacity: 62521342, genuine_id: '0123a1b2c3d4e5f601',
     eid_sign: 'bW9jayBpbnN0YW5jZSBsb2cga2V5',
-    ip: '192.168.7.1/24', dnsd: false, http_option_hsts: true, http_option_dosprot_mode: 0, ctx: 0, policy: [],
+    ip: '192.168.7.1/24', dnsd: false, allow_bridge: false, http_option_hsts: true, http_option_dosprot_mode: 0, ctx: 0, policy: [],
   });
   const NAMES = ['my', 'dev', 'devel', 'moje'];           // the prefixes the broker hands out for free
 
