@@ -459,7 +459,7 @@ function failed(session, view) {
   const rolled = !setup.result?.token;
   const busy = setup.wiping || view.busy === 'rollback';
   const say = setup.wiping ? 'The module was partly set up. It is being wiped back to how it came out of the box.'
-    : setup.wiped ? 'The module was partly set up, and has been wiped back to how it came out of the box. Try again, or check the module and the network first.'
+    : setup.wiped ? `The module was partly set up, and has been wiped back to how it came out of the box.${setup.error?.code === 'name_refused' ? '' : ' Try again, or check the module and the network first.'}`
     : rolled ? 'Nothing was written to the module. Try again, or check the module and the network first.'
     : 'The module was partly set up. Starting again wipes it back to how it came out of the box, then shows the form once more.';
   return h('div.card.lifted', {},
@@ -469,7 +469,10 @@ function failed(session, view) {
         h('p.eyebrow', {}, 'Personalisation'),
         h('h1', {}, 'That did not go through.'),
         h('p.soft', { style: 'font-size: 15.5px;' }, describeError(setup.error)),
-        h('p.soft', {}, say)),
+        h('p.soft', {}, say),
+        // what the backend said, word for word, for whoever helps the owner (owner, 2026-12-20)
+        setup.error?.data?.detail ? h('details.advanced', {}, h('summary', {}, 'Details for Encedo support'),
+          h('div.advanced-in', {}, h('p.mono', { style: 'font-size: 13px; overflow-wrap: anywhere;' }, setup.error.data.detail))) : null),
       h('div.row', {},
         h('button.button', { type: 'button', disabled: busy || null, onclick: () => view.retry() }, busy ? 'Wiping…' : 'Start again'))));
 }

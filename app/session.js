@@ -999,7 +999,8 @@ export class Session extends EventTarget {
       }
       progress('done');
       return result;
-    } catch (e) {
+    } catch (failure) {
+      const e = nameRefusal(failure);
       // Past the init the module thinks it is personalised, with no certificate for its new name:
       // it is wiped back at once (owner, 2026-12-20), not when the owner gets round to it - a page
       // closed or reloaded on this screen would lose the token and leave it half done.
@@ -1770,6 +1771,29 @@ function updateError(e, kind, step) {
   return e;
 }
 
+/**
+ * A refusal from the broker while a name is registered, in words for the owner rather than an
+ * HTTP status (owner, 2026-12-20). What the broker said goes with it as data.detail, for whoever
+ * helps them: the screen keeps it folded away. Anything else is given back as it was.
+ */
+export function nameRefusal(e) {
+  if (!(e instanceof HemError) || !/^http_\d+$/.test(e.code) || !String(e.message).startsWith('Broker ')) return e;
+  const d = e.data && typeof e.data === 'object' ? e.data : {};
+  const said = String(d.reason || d.e || d.error || (typeof e.data === 'string' ? e.data : '')).trim().slice(0, 400);
+  const s = e.status;
+  const text = s === 406 && d.status === 'failed' ? 'Encedo could not issue a certificate for this name. Nothing is wrong with the module. Try again later; if it happens again, contact Encedo support.'
+    : s === 406 ? 'Encedo did not accept the certificate request the module made for this name.'
+    : s === 403 ? 'This name is already registered with another e-mail address, or to another module.'
+    : s === 409 ? 'This name cannot be used: it is taken or reserved.'
+    : s === 429 ? 'Too many confirmation e-mails have gone to this address in the last hour. Try again later.'
+    : s === 401 ? 'Encedo could not confirm that this module is genuine.'
+    : s === 501 ? 'Encedo is not registering names of their owners’ choosing just now.'
+    : s >= 500 ? 'The Encedo backend is not answering just now. Try again in a few minutes.'
+    : 'The Encedo backend refused the name.';
+  const detail = [String(e.message).replace(/^Broker /, ''), said].filter(Boolean).join(' · ');
+  return new HemError(text, { code: 'name_refused', status: s, data: { detail } });
+}
+
 export function describeError(e) {
   if (!(e instanceof HemError)) return e?.message ?? String(e);
   switch (e.code) {
@@ -1795,6 +1819,7 @@ export function describeError(e) {
     case 'bundle_refused': return `The release was not sent to the module: ${e.message}.`;
     case 'not_served_by_module': return 'Only the Manager a PPA serves itself is updated from here.';
     case 'domain_failed': return 'The Encedo backend refused the name.';
+    case 'name_refused': return e.message;
     case 'mnemonic_invalid': return 'That is not a valid set of 24 words.';
     case 'clock_unset': return 'The module has not been told the time since it started, and the Encedo backend did not answer to set it. Connect it to the internet and try again.';
     case 'plain_http_login': return 'The module is reached over plain http, so the Manager does not sign in there. Open it over https, or add ?service=1 to the address for a service visit.';   // DEV-532

@@ -9,7 +9,7 @@ import {
   isUnpersonalised, storageMode, parseStorageMode, gbToSectors, sectorsToGb, isPrefix, isPlayground, pairLink, versionNumber, SIGNIN_SCOPE, USER_SCOPE,
   describeKey, asciiText, parseKeyBytes, buildShareCode, shareCodeText, parseShareCode,
   toB64Text, asB64Field, asLabel, isAsciiLabel, bytesToB64, b64ByteLength, textByteLength,
-  DESCR_BYTES, LABEL_CHARS, originAllows, checkOrigin, defaultOrigin, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, ipProblem, isOwnDomain, isEmail, certificateDer, toPem, bridgeName, firmwareAtLeast, BRIDGE_FIRMWARE,
+  DESCR_BYTES, LABEL_CHARS, originAllows, checkOrigin, defaultOrigin, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, ipProblem, isOwnDomain, isEmail, certificateDer, toPem, bridgeName, firmwareAtLeast, BRIDGE_FIRMWARE, nameRefusal,
 } from '../app/session.js';
 import { filterKeys, sortKeys } from '../app/pages/keychain.js';
 import { pageOf } from '../app/table.js';
@@ -1075,6 +1075,25 @@ const FIELDS = {
   trusted_ts: true, trusted_backend: false, allow_keysearch: false,
   origin: 'my.ence.do *.encedo.com *.onchato.com encedo.github.io',
 };
+
+test('a refusal from the broker while a name is registered is said in plain words, the details kept', () => {
+  const broker = (status, data, method = 'GET', path = '/domain/register/ID') => new HemError(`Broker ${method} https://api.encedo.com${path} -> HTTP ${status}`, { code: `http_${status}`, status, data });
+  const failed = nameRefusal(broker(406, { status: 'failed', reason: 'acme 403 at /acme/finalize/1/2: CSR does not specify same identifiers as Order' }));
+  assert.equal(failed.code, 'name_refused');
+  assert.match(describeError(failed), /^Encedo could not issue a certificate for this name\./);
+  assert.doesNotMatch(describeError(failed), /HTTP|acme|CSR/, 'nothing technical on the screen');
+  assert.equal(failed.data.detail, 'GET https://api.encedo.com/domain/register/ID -> HTTP 406 · acme 403 at /acme/finalize/1/2: CSR does not specify same identifiers as Order');
+  assert.match(nameRefusal(broker(406, { e: 'csr_san_error' }, 'POST', '/domain/register/ann')).message, /certificate request/);
+  assert.match(nameRefusal(broker(403, { e: 'owner email check failed' }, 'POST')).message, /another e-mail address/);
+  assert.match(nameRefusal(broker(409, null, 'POST')).message, /taken or reserved/);
+  assert.match(nameRefusal(broker(429, null, 'POST')).message, /last hour/);
+  assert.match(nameRefusal(broker(504, '<html>504 Gateway Time-out</html>')).message, /not answering just now/);
+  assert.match(nameRefusal(broker(504, '<html>504 Gateway Time-out</html>')).data.detail, /HTTP 504 · <html>/);
+  const module = new HemError('HEM POST https://my.ence.do/api/system/config -> HTTP 409', { code: 'http_409', status: 409 });
+  assert.equal(nameRefusal(module), module, 'the module\'s own refusals are left as they are');
+  const network = new HemError('down', { code: 'network' });
+  assert.equal(nameRefusal(network), network);
+});
 
 test('bridge mode: the same prefix under go.ence.do, only for a name of the owner\'s own under ence.do', () => {
   const list = ['my', 'dev', 'devel', 'moje'];
