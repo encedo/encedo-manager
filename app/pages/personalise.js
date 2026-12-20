@@ -7,7 +7,7 @@ import { versionLabel, PRODUCT } from '../version.js';
 import { describeError, sectorsToGb, parseStorage, formatBytes, POLICIES, isOwnDomain, isEmail, ipProblem } from '../session.js';
 import { assessPassword } from '../passmeter.js';
 import { progressBody } from './software.js';
-import { HELP, LOCK, CC_TESTS, ccSummary, q, labelled, onSum, fold, laterTag, onceTag, switchRow, drivesEditor, drivesSummary, originEditor, bridgeNote } from './parts.js';
+import { HELP, LOCK, CC_TESTS, ccSummary, q, labelled, onSum, fold, switchRow, drivesEditor, drivesSummary, originEditor, bridgeNote } from './parts.js';
 
 /** What the module is doing, in the order it does it, for the progress list. */
 const STEPS = [
@@ -282,19 +282,24 @@ function settingsStep(session, view, refresh) {
   };
   const row = (key, on, set) => switchRow(key, on, (v) => { set(v); showSums(); });
   showSums();
+  // Two parts (owner, 2026-12-20): what Settings can change later, then what is set for good -
+  // the heading says which, so the sections carry no tag of their own.
+  const part = (title, text) => h('div', { style: 'margin-top: 6px;' }, h('h2', {}, title), h('p.soft.explain', { style: 'font-size: 14px;' }, text));
   return h('div.stack-s', {},
-    fold(view.open, 'options', 'Options', laterTag(), optSum, [
+    part('Change later', 'Each of these can be changed any time in Settings.'),
+    fold(view.open, 'options', 'Options', null, optSum, [
       h('div.switch-group', {}, opts.map((k) => row(k, f[k], (v) => { f[k] = v; }))),
       bridge ? bridgeNote(bridge) : null]),
-    view.hasDrives() ? fold(view.open, 'usb', 'USB network', laterTag(), dnsSum,
+    view.hasDrives() ? fold(view.open, 'usb', 'USB network', null, dnsSum,
       h('div.switch-group', {}, row('dnsd', f.dnsd, (v) => { f.dnsd = v; }))) : null,
-    fold(view.open, 'policy', 'Key policy', onceTag(), polSum,
+    originBlock(view, refresh),
+    part('Permanent', 'Chosen once and kept for the life of the module. To change any of it, wipe the module and personalise it again.'),
+    fold(view.open, 'policy', 'Key policy', null, polSum,
       h('div.switch-group', {}, POLICIES.map(([k]) => row(k, policy.has(k), (v) => { if (v) policy.add(k); else policy.delete(k); f.policy = [...policy]; })))),
-    fold(view.open, 'cc', labelled('Self-tests', 'cc'), onceTag(), ccSum, [
+    fold(view.open, 'cc', labelled('Self-tests', 'cc'), null, ccSum, [
       h('p.soft', { style: 'font-size: 14px;' }, 'All four on is CC mode. A test turned off stays off: it is set once.'),
       h('div.switch-group', {}, CC_TESTS.map(([k, bit]) => row(k, !(f.cc_mode & bit), (v) => { f.cc_mode = v ? f.cc_mode & ~bit : f.cc_mode | bit; })))]),
-    view.hasDrives() ? drives(session, view) : null,
-    originBlock(view, refresh));
+    view.hasDrives() ? drives(session, view) : null);
 }
 
 /** The split of the card, chosen once. */
@@ -303,7 +308,7 @@ function drives(session, view) {
   const total = Math.max(2, sectorsToGb(parseStorage(session.state.status).reduce((sum, d) => sum + d.bytes / 512, 0)));
   const sum = h('span.sum');
   const inside = drivesEditor(f, total, { onchange: () => { sum.textContent = drivesSummary(f, total); } });
-  return fold(view.open, 'drives', labelled('Drives', 'drives'), onceTag(), sum, inside);
+  return fold(view.open, 'drives', labelled('Drives', 'drives'), null, sum, inside);
 }
 
 /** The CORS list as chips: what this page and the module's name need is fixed in front, the rest removable. */
@@ -452,6 +457,11 @@ function certificatePart(session, view, part) {
 function failed(session, view) {
   const setup = session.state.setup;
   const rolled = !setup.result?.token;
+  const busy = setup.wiping || view.busy === 'rollback';
+  const say = setup.wiping ? 'The module was partly set up. It is being wiped back to how it came out of the box.'
+    : setup.wiped ? 'The module was partly set up, and has been wiped back to how it came out of the box. Try again, or check the module and the network first.'
+    : rolled ? 'Nothing was written to the module. Try again, or check the module and the network first.'
+    : 'The module was partly set up. Starting again wipes it back to how it came out of the box, then shows the form once more.';
   return h('div.card.lifted', {},
     head(session, 'not personalised'),
     h('div.card-body', {},
@@ -459,9 +469,7 @@ function failed(session, view) {
         h('p.eyebrow', {}, 'Personalisation'),
         h('h1', {}, 'That did not go through.'),
         h('p.soft', { style: 'font-size: 15.5px;' }, describeError(setup.error)),
-        h('p.soft', {}, rolled
-          ? 'Nothing was written to the module. Try again, or check the module and the network first.'
-          : 'The module was partly set up. Starting again wipes it back to how it came out of the box, then shows the form once more.')),
+        h('p.soft', {}, say)),
       h('div.row', {},
-        h('button.button', { type: 'button', disabled: view.busy === 'rollback' || null, onclick: () => view.retry() }, view.busy === 'rollback' ? 'Wiping…' : 'Start again'))));
+        h('button.button', { type: 'button', disabled: busy || null, onclick: () => view.retry() }, busy ? 'Wiping…' : 'Start again'))));
 }

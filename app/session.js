@@ -1000,9 +1000,31 @@ export class Session extends EventTarget {
       progress('done');
       return result;
     } catch (e) {
-      this.#set({ setup: { ...this.state.setup, step: 'failed', error: e } });
+      // Past the init the module thinks it is personalised, with no certificate for its new name:
+      // it is wiped back at once (owner, 2026-12-20), not when the owner gets round to it - a page
+      // closed or reloaded on this screen would lose the token and leave it half done.
+      const token = this.state.setup?.result?.token;
+      this.#set({ setup: { ...this.state.setup, step: 'failed', error: e, wiping: Boolean(token) } });
+      if (token) {
+        let back = null;
+        try { back = await this.#wipeBack(token); } catch { /* left as it was: Start again tries once more */ }
+        this.#set({ setup: { ...this.state.setup, wiping: false, wiped: Boolean(back), ...(back ? { result: null } : {}) } });
+      }
       throw e;
     }
+  }
+
+  /**
+   * Wipe a module the init has just set up, with the token the init gave, and wait until it is
+   * gone or back out of the box: a probe at once finds the old one still up and shows the
+   * sign-in form. Null when the module refused (it answered, as with a 409 while it formats);
+   * an answer lost on the way may still be a wipe, so that one is waited for.
+   */
+  async #wipeBack(token) {
+    try { await this.hem.setConfig(token, { wipeout: true }); }
+    catch (e) { if (!(e instanceof HemError)) throw e; if (e.status) return null; }
+    this.hem.clearKeys();
+    return { gone: await this.#waitGone({ maxMs: 90_000, wiped: true }) };
   }
 
   /** A PPA formats its drive after the init; `format` in the status says how far it is. */
@@ -1021,17 +1043,16 @@ export class Session extends EventTarget {
   }
 
   /**
-   * Undo a personalisation that did not get to the end: the module is wiped
-   * with the token the init gave, and comes back out of the box. Nothing is
+   * Start again after a personalisation that did not get to the end. The module is wiped
+   * back already as a rule (personalise does it the moment it fails); the token is still
+   * here only when the module refused then, and the wipe is tried once more. Nothing is
    * kept here either — the words go with it.
    */
   async rollbackPersonalisation() {
     const token = this.state.setup?.result?.token;
-    if (token) {
-      try { await this.hem.setConfig(token, { wipeout: true }); } catch (e) { if (!(e instanceof HemError)) throw e; }
-    }
+    const back = token ? await this.#wipeBack(token) : null;
     this.hem.clearKeys();
-    this.#set({ setup: null, phase: 'probing', attempts: 0, status: null, config: null, keys: null, lastError: null });
+    this.#set({ setup: null, phase: 'probing', attempts: 0, rebootingSince: back?.gone ? Date.now() : null, rebootWhy: back?.gone ? 'wipe' : null, status: null, config: null, keys: null, lastError: null });
   }
 
   /**

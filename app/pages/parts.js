@@ -62,8 +62,6 @@ export function fold(open, key, title, tag, sum, inside, { className = '' } = {}
   return h(`details.advanced${className}`, { open: open[key] || null, 'data-sec': key, ontoggle: (e) => { open[key] = e.target.open; } },
     h('summary', {}, h('span.row', { style: 'gap: 8px;' }, title, tag), sum), h('div.advanced-in', {}, inside));
 }
-export const laterTag = () => h('span.tag', {}, 'change later');
-export const onceTag = () => h('span.tag.once', {}, 'set once');
 
 /**
  * What bridge mode gives, under its switch. The firmware puts the second name in a CSR

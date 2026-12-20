@@ -1295,7 +1295,7 @@ test('air-gapped, the module is personalised as my.ence.do with no certificate',
   }
 });
 
-test('a personalisation that fails is rolled back, and the module is out of the box again', async () => {
+test('a personalisation that fails past the init is wiped back at once, and the module is out of the box again', async () => {
   const fresh = await freshModule();
   try {
     const s = new Session(fresh.urls);
@@ -1306,20 +1306,24 @@ test('a personalisation that fails is rolled back, and the module is out of the 
     await broken.waitForDevice({ intervalMs: 10 });
     await broken.prepare();
     broken.state.online = true;               // as if the check-in had worked and the broker died after
+    const wiping = [];
+    broken.addEventListener('change', () => { if (broken.state.setup?.wiping) wiping.push(true); });
     await assert.rejects(broken.personalise(FIELDS, { pollInterval: 10 }));
     assert.equal(broken.state.setup.step, 'failed');
-    assert.ok(broken.state.setup.result?.token, 'the init token is what the rollback uses');
-    assert.ok(broken.state.setup.error);
+    assert.ok(broken.state.setup.error, 'why it failed stays on the screen');
+    assert.ok(wiping.length, 'the page can say it is wiping');
+    assert.equal(broken.state.setup.wiping, false);
+    assert.equal(broken.state.setup.wiped, true, 'wiped without waiting for Start again');
+    assert.equal(broken.state.setup.result, null, 'the token went with the wipe');
 
     const s2 = new Session(fresh.urls);
     await s2.waitForDevice({ intervalMs: 10 });
     await s2.prepare();
-    assert.equal(s2.state.phase, 'reachable', 'half done: the module thinks it is personalised');
+    assert.equal(s2.state.phase, 'unpersonalised', 'out of the box before anyone clicks');
 
     await broken.rollbackPersonalisation();
-    assert.equal(broken.state.setup, null);
-    await s2.prepare();
-    assert.equal(s2.state.phase, 'unpersonalised', 'wiped back to how it came');
+    assert.equal(broken.state.setup, null, 'Start again: back to the form');
+    assert.equal(broken.state.phase, 'probing');
   } finally {
     fresh.server.close();
   }
