@@ -14,7 +14,7 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
     originHold: {},           // the web origin typed but not added yet, across repaints
     predefs: [],
     predefIp: DEFAULT_IP,     // where every name on the broker's list points in the ence.do DNS
-    nameCheck: null,          // the name under ence.do: typing | checking | free | taken | bad | error | claimed
+    nameCheck: null,          // the name under ence.do: typing | checking | free | taken | reserved | bad | error | claimed
     nameError: null,
     busy: null,
     error: null,
@@ -101,9 +101,9 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
           view.nameCheck = 'checking';
           view.onName?.();
           try {
-            const taken = await session.domainTaken(asked);
+            const state = await session.nameState(asked);
             if (view.form?.own !== asked) return;
-            view.nameCheck = taken ? 'taken' : 'free';
+            view.nameCheck = state;
           } catch (e) {
             if (view.form?.own !== asked) return;
             Object.assign(view, { nameCheck: 'error', nameError: describeError(e) });
@@ -150,6 +150,7 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
         if (mode === 'ence') {
           if (!isPrefix(f.own)) return 'Choose a name under ence.do: lower-case letters, digits and dashes.';
           if (view.nameCheck === 'taken') return `${f.own}.ence.do is taken. If it is yours, say so; otherwise choose another.`;
+          if (view.nameCheck === 'reserved') return `${f.own}.ence.do is kept back by Encedo. Choose another name.`;
           if (view.nameCheck !== 'free' && view.nameCheck !== 'claimed') return 'Wait for api.encedo.com to say whether the name is free.';
         }
         if (mode === 'domain' && !isOwnDomain(f.domain)) return 'A full domain name outside ence.do, up to 55 characters.';

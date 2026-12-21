@@ -165,7 +165,7 @@ function youStep(session, view, refresh) {
     h('div.field', {}, h('label', { for: b.id || (b.id = 'f-password2') }, 'Password again'), pw2, sameAs(a, b, { onchange: refresh })));
 }
 
-const NAME_STATE = { checking: 'checking', free: '✓ free', taken: '× taken', bad: '× not a name', error: '× no answer', claimed: '✓ yours' };
+const NAME_STATE = { checking: 'checking', free: '✓ free', taken: '× taken', reserved: '× reserved', bad: '× not a name', error: '× no answer', claimed: '✓ yours' };
 
 function nameStep(session, view, refresh) {
   const f = view.form;
@@ -248,9 +248,10 @@ function ownName(session, view, refresh) {
     st.replaceChildren(...(c === 'checking' ? [h('i.spin'), 'checking'] : NAME_STATE[c] ? [NAME_STATE[c]] : []));
     say.textContent = c === 'bad' ? 'Lower-case letters, digits and dashes; no dash at either end.'
       : c === 'error' ? view.nameError
+        : c === 'reserved' ? `${f.own}.ence.do is kept back by Encedo and cannot be registered. Choose another name.`
         : c === 'claimed' ? `After the personalisation api.encedo.com sends a link to the e-mail ${f.own}.ence.do is registered with. Open it, and the personalisation goes on.`
           : c === 'taken' ? '' : base;
-    say.className = `say ${c === 'bad' || c === 'error' ? 'bad' : c === 'claimed' ? 'ok' : ''}`;
+    say.className = `say ${c === 'bad' || c === 'error' || c === 'reserved' ? 'bad' : c === 'claimed' ? 'ok' : ''}`;
     claim.replaceChildren(...(c === 'taken' ? [h('div.claim', {},
       h('p', {}, h('b', {}, `${f.own}.ence.do`), ' is someone’s already. If it is yours, api.encedo.com sends a link to the e-mail it is registered with. Open it, and the personalisation goes on with this name.'),
       h('div.row', {}, h('button.button.small', { type: 'button', onclick: () => view.claim() }, 'It is mine: send the link'), h('span.muted', { style: 'font-size: 12.5px;' }, 'or choose another name')))] : []));

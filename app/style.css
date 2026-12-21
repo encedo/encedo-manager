@@ -385,8 +385,8 @@ details.advanced .sum { margin-left: auto; font: 400 12px var(--mono); color: va
 .namebox .st { align-self: stretch; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-left: 1px solid var(--rule); font-size: 12.5px; font-weight: 560; white-space: nowrap; color: var(--muted); }
 .namebox .st:empty { display: none; }
 .namebox[data-st="free"] .st, .namebox[data-st="claimed"] .st { color: var(--sealed); background: var(--sealed-soft); }
-.namebox[data-st="taken"] .st, .namebox[data-st="bad"] .st { color: var(--exposed); background: var(--exposed-soft); }
-.namebox[data-st="taken"], .namebox[data-st="bad"] { border-color: var(--exposed); }
+.namebox[data-st="taken"] .st, .namebox[data-st="reserved"] .st, .namebox[data-st="bad"] .st { color: var(--exposed); background: var(--exposed-soft); }
+.namebox[data-st="taken"], .namebox[data-st="reserved"], .namebox[data-st="bad"] { border-color: var(--exposed); }
 .spin { width: 11px; height: 11px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .claim { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 5px; background: var(--sunken); font-size: 14px; }

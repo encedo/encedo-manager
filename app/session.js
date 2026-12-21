@@ -1131,6 +1131,12 @@ export class Session extends EventTarget {
   /** Is this name free? The broker answers 200 for taken, 404 for free. */
   async domainTaken(prefix) { return this.hem.broker.domainTaken(prefix); }
 
+  /** What the broker says of a name under ence.do: 'free' (404), 'taken' (200) or 'reserved' (409: a name nobody may have, such as go). */
+  async nameState(prefix) {
+    try { return (await this.hem.broker.domainTaken(prefix)) ? 'taken' : 'free'; }
+    catch (e) { if (e instanceof HemError && e.status === 409) return 'reserved'; throw e; }
+  }
+
   /**
    * Wipe the module: keys, drives, configuration, the lot. It comes back as it
    * left the factory, so this session is over the moment the module accepts it.

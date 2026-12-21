@@ -1009,6 +1009,9 @@ test('a name under ence.do is checked before it is taken', async () => {
   const s = await signedIn();
   assert.equal(await s.domainTaken('my'), true);
   assert.equal(await s.domainTaken('something-nobody-has'), false);
+  assert.equal(await s.nameState('my'), 'taken');
+  assert.equal(await s.nameState('something-nobody-has'), 'free');
+  assert.equal(await s.nameState('go'), 'reserved', 'a 409 from the check is a name nobody may have, not a failure');
 
   const tls = await s.registerDomain('ann-ppa');
   assert.equal(tls.crt, 'CRT', 'the certificate the broker signed');

@@ -707,6 +707,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
     if (p === '/mockbroker/share/emailpubkey') return [200, { sent: true, to: body.email }];
     if (p.startsWith('/mockbroker/domain/check/')) {
       const prefix = decodeURIComponent(p.split('/').pop());
+      if (prefix === 'go') return [409, { error: 'reserved' }];   // kept back by the broker: the bridge names live under go.ence.do
       return ['my', 'ann', 'demo'].includes(prefix) ? [200, { taken: true }] : [404, { error: 'free' }];
     }
     if (p.startsWith('/mockbroker/download/')) {
