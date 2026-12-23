@@ -14,7 +14,7 @@ import {
 import { filterKeys, sortKeys } from '../app/pages/keychain.js';
 import { pageOf } from '../app/table.js';
 import { parseLogFile, parseLogLine, logFileHeader, describeVerification } from '../app/logfile.js';
-import { resolveConfig, ownNameUrl, DEFAULT_HEM } from '../app/config.js';
+import { resolveConfig, ownNameUrl, wipedHomeUrl, DEFAULT_HEM } from '../app/config.js';
 import { HemError } from '../sdk/hem-sdk.browser.js';
 import { proofOfPersonalisation, buildPdf } from '../app/pdf.js';
 
@@ -1775,4 +1775,20 @@ test('without an answer from the broker, and on an EPA or a playground module, t
       assert.equal(asked.length, breakBroker ? 1 : 0, `${what}: the broker asked only for a PPA`);
     } finally { own.server.close(); }
   }
+});
+
+test('after a wipe a PPA reached by another name under ence.do is followed to my.ence.do', () => {
+  const ppa = { model: 'ppa', playground: false };
+  const at = (pathname) => ({ pathname });
+  const served = (hem) => ({ hem, servedByModule: true, service: false });
+  const hosted = (hem) => ({ hem, servedByModule: false, service: false });
+  assert.equal(wipedHomeUrl(served('https://dev.ence.do'), ppa, at('/')), 'https://my.ence.do/', 'served by the module: the page goes there');
+  assert.equal(wipedHomeUrl(served('https://chris.ence.do'), ppa, at('/')), 'https://my.ence.do/');
+  assert.equal(wipedHomeUrl(hosted('https://dev.ence.do'), ppa, at('/app/')), '/app/?hem=https://my.ence.do', 'hosted: the module address moves, remembered');
+  assert.equal(wipedHomeUrl(served('https://my.ence.do'), ppa, at('/')), null, 'already there');
+  assert.equal(wipedHomeUrl(hosted('https://192.168.7.1'), ppa, at('/')), null, 'by its address: it answers there still');
+  assert.equal(wipedHomeUrl(hosted('http://127.0.0.1:8080/mock'), ppa, at('/')), null, 'the mock');
+  assert.equal(wipedHomeUrl(served('https://dev.ence.do'), { model: 'epa', playground: false }, at('/')), null, 'an EPA drops out on purpose');
+  assert.equal(wipedHomeUrl(served('https://test.playground.ence.do'), { model: 'ppa', playground: true }, at('/')), null, 'a playground module keeps its name');
+  assert.equal(wipedHomeUrl({ ...served('https://dev.ence.do'), service: true }, ppa, at('/')), null, 'the service mode stays where it is');
 });

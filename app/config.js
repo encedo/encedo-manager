@@ -74,6 +74,21 @@ export function ownNameUrl(config, status, loc = globalThis.location) {
   return `https://${name}${loc.pathname || '/'}${loc.hash ?? ''}`;
 }
 
+/**
+ * Where the page goes after a wipe (owner, 2026-12-23). A wiped PPA answers as my.ence.do again,
+ * with the certificate for that name, so a page that reached it by another name under ence.do
+ * (dev.ence.do, chris.ence.do) would wait on that name for ever. Null for an EPA (it drops out
+ * until it is pinned to its technical name again, on purpose), a playground module (it keeps its
+ * name), a module reached by its address or already as my.ence.do, and the service mode.
+ */
+export function wipedHomeUrl(config, { model, playground } = {}, loc = globalThis.location) {
+  if (!config || config.service || model !== 'ppa' || playground) return null;
+  let host;
+  try { host = new URL(config.hem).hostname.toLowerCase(); } catch { return null; }
+  if (host === new URL(DEFAULT_HEM).hostname || !host.endsWith('.ence.do')) return null;
+  return config.servedByModule ? `${DEFAULT_HEM}/` : `${loc?.pathname || '/'}?hem=${DEFAULT_HEM}`;
+}
+
 function sameOrigin(url, loc) {
   try { return Boolean(loc?.origin) && new URL(url).origin === loc.origin; } catch { return false; }
 }

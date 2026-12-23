@@ -3,8 +3,9 @@
 
 import { describeError, isEmail, checkOrigin, originAllows, sectorsToGb, parseStorage, parseStorageMode, bridgeName } from '../session.js';
 import { assessPassword, ENFORCE_MIN } from '../passmeter.js';
+import { wipedHomeUrl } from '../config.js';
 
-export function createSettingsView({ session, paint, probeAgain }) {
+export function createSettingsView({ session, paint, probeAgain, config }) {
   const view = {
     busy: null,            // the section whose button is working
     error: null,           // the configuration could not be read
@@ -152,8 +153,10 @@ export function createSettingsView({ session, paint, probeAgain }) {
     wipe(typed) {
       if (typed.trim().toUpperCase() !== 'WIPE') return view.say('wipe', 'error', 'Type WIPE to confirm, or keep everything.');
       return view.run('wipe', async () => {
+        const home = wipedHomeUrl(config, session.state);   // before the wipe: it clears what says where the module is
         await session.wipeout();
         view.confirmWipe = false;
+        if (home) { location.href = home; return; }          // it comes back as my.ence.do; the page there waits for it
         probeAgain();
       }, 'The module is wiped. It comes back waiting to be personalised.');
     },
