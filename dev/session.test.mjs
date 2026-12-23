@@ -1708,3 +1708,71 @@ test('?fwoffer=same: the check-in offers the firmware the module runs, and only 
     own.server.close();
   }
 });
+
+// -- the wipe sends the my.ence.do certificate along (DEV-556) -------------------------------
+
+const wipeSpy = (s) => {
+  const sent = [], asked = [];
+  const setConfig = s.hem.setConfig.bind(s.hem);
+  s.hem.setConfig = async (token, body) => { if (body?.wipeout !== undefined) sent.push(body); return setConfig(token, body); };
+  const register = s.hem.broker.domainRegister.bind(s.hem.broker);
+  s.hem.broker.domainRegister = async (prefix, opts) => { asked.push({ prefix, ...opts }); return register(prefix, opts); };
+  return { sent, asked };
+};
+const signedInOn = async (own) => {
+  const s = new Session(own.urls);
+  await s.waitForDevice({ intervalMs: 10 });
+  await s.prepare();
+  await s.signIn('demo', { remember: true });
+  return s;
+};
+
+test('a PPA is wiped with the freshest my.ence.do certificate from the broker, in the same request', async () => {
+  const own = await ownModule();
+  try {
+    const s = await signedInOn(own);
+    const { sent, asked } = wipeSpy(s);
+    await s.wipeout();
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].prefix, 'my');
+    assert.ok(asked[0].genuine, 'the genuine from the attestation');
+    assert.equal(asked[0].csr ?? null, null, 'no CSR, no address');
+    assert.equal(asked[0].ip ?? null, null);
+    assert.equal(sent.length, 1, 'one request');
+    assert.equal(sent[0].wipeout, true);
+    assert.deepEqual(sent[0].tls, { emp: 'EMP', key: 'KEY', crt: 'CRT', prefix: 'my' }, 'the broker answer, unchanged');
+    assert.equal(s.state.phase, 'probing');
+  } finally { own.server.close(); }
+});
+
+test('a module that refuses the certificate has wiped nothing, and is asked again without it', async () => {
+  const own = await ownModule();
+  try {
+    const s = await signedInOn(own);
+    const { sent } = wipeSpy(s);
+    const setConfig = s.hem.setConfig;
+    s.hem.setConfig = async (token, body) => {
+      if (body?.tls) { sent.push(body); throw new HemError('HEM POST /api/system/config -> HTTP 400', { code: 'http_400', status: 400 }); }
+      return setConfig(token, body);
+    };
+    await s.wipeout();
+    assert.equal(sent.length, 2);
+    assert.ok(sent[0].tls);
+    assert.deepEqual(sent[1], { wipeout: true }, 'then a plain wipe');
+    assert.equal(s.state.phase, 'probing');
+  } finally { own.server.close(); }
+});
+
+test('without an answer from the broker, and on an EPA or a playground module, the wipe is a plain one', async () => {
+  for (const [what, opts, breakBroker] of [['no broker', {}, true], ['EPA', { epa: true }, false], ['playground', { playground: true }, false]]) {
+    const own = await ownModule(opts);
+    try {
+      const s = await signedInOn(own);
+      const { sent, asked } = wipeSpy(s);
+      if (breakBroker) s.hem.broker.domainRegister = async () => { asked.push('tried'); throw new HemError('Broker POST -> network', { code: 'broker_error' }); };
+      await s.wipeout();
+      assert.deepEqual(sent, [{ wipeout: true }], `${what}: a plain wipe`);
+      assert.equal(asked.length, breakBroker ? 1 : 0, `${what}: the broker asked only for a PPA`);
+    } finally { own.server.close(); }
+  }
+});

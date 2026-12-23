@@ -1022,10 +1022,41 @@ export class Session extends EventTarget {
    * an answer lost on the way may still be a wipe, so that one is waited for.
    */
   async #wipeBack(token) {
-    try { await this.hem.setConfig(token, { wipeout: true }); }
+    try { await this.#sendWipe(token); }
     catch (e) { if (!(e instanceof HemError)) throw e; if (e.status) return null; }
     this.hem.clearKeys();
     return { gone: await this.#waitGone({ maxMs: 90_000, wiped: true }) };
+  }
+
+  /**
+   * The wipe request, with the my.ence.do certificate the module starts its HTTPS from
+   * afterwards (DEV-556). The broker hands over its freshest one; firmware 1.4 checks and
+   * stores it before it wipes, so a PPA that went by a name of its own does not come back
+   * with the one it left the factory with, expired by now. Firmware 1.3, an EPA and a
+   * playground module ignore it. Without one - air-gapped, the broker not answering - it is
+   * a plain wipe, as before, and launch.html mends HTTPS. A module that refuses the
+   * certificate (400, or 500 from its storage) has wiped nothing: asked again without it.
+   */
+  async #sendWipe(token) {
+    const tls = await this.#wipeCertificate(token);
+    if (tls) {
+      try { return await this.hem.setConfig(token, { wipeout: true, tls }); }
+      catch (e) { if (!(e instanceof HemError) || (e.status !== 400 && e.status !== 500)) throw e; }
+    }
+    return this.hem.setConfig(token, { wipeout: true });
+  }
+
+  /** The broker's answer for my.ence.do, unchanged; null where there is none to send. */
+  async #wipeCertificate(token) {
+    const { model, playground, online } = this.state;
+    if (model !== 'ppa' || playground || online === false) return null;
+    try {
+      // any valid token will do; signed in with the password the wipe's own is left to the SDK
+      const { genuine } = await this.hem.getAttestation(token ?? await this.token(this.state.master ? MASTER_SCOPE : SIGNIN_SCOPE));
+      if (!genuine) return null;
+      const tls = await this.hem.broker.domainRegister('my', { genuine });
+      return tls?.emp && tls.key && tls.crt ? tls : null;
+    } catch (e) { if (e instanceof HemError) return null; throw e; }
   }
 
   /** A PPA formats its drive after the init; `format` in the status says how far it is. */
@@ -1142,7 +1173,7 @@ export class Session extends EventTarget {
    * left the factory, so this session is over the moment the module accepts it.
    */
   async wipeout({ signal = null } = {}) {
-    await this.hem.setConfig(await this.#userToken({ master: true }), { wipeout: true });
+    await this.#sendWipe(await this.#userToken({ master: true }));
     this.hem.clearKeys();
     // The module answers the request, then wipes and restarts. A probe at once finds
     // the old one still up and shows the sign-in form; wait until it is gone, or
