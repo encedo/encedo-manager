@@ -69,6 +69,11 @@ export const EVENTS = [
   ['Drive locked (%)', 'text'],
   ['HPKE sealed (%)', 'kid'],
   ['HPKE opened (%)', 'kid'],
+  [null], [null],
+  // firmware 1.4
+  ['MAC computed or verified (%)', 'kid'],                   // 58 CRYPTO_MAC (CMAC / GMAC)
+  ['Token with a limit of uses ended', 'bytes'],             // 59 TOKEN_USES_END: reason, then the start of its jti
+  ['Key disabled, enabled, or its use refused (%)', 'kid'],  // 60 KEY_POLICY: the key, then what happened
 ];
 
 /** The module records how an operation ended, in three words. */

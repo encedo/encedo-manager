@@ -33,6 +33,9 @@ export function createSoftwareView({ session, paint, probeAgain }) {
     reload() { location.reload(); },
 
     fileSha: null,            // its SHA-256 in hex, said under the button
+    ack14: false,             // the notes on firmware 1.4 were read: the install button waits for it
+
+    acknowledge14(on) { view.ack14 = Boolean(on); paint(); },
 
     async pickFile(file, kind = 'firmware') {
       Object.assign(view, { file, fileSha: null, fileKind: kind === 'manager' ? 'manager' : 'firmware', error: null, notice: null });

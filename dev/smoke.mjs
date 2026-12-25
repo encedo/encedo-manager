@@ -670,6 +670,10 @@ if (!(await waitFor(`document.querySelector('h1')?.textContent === 'A new firmwa
 if (!(await evaluate(`document.body.textContent.includes('Encedo nGINE FW v1.3.0') && document.body.textContent.includes('Bootloader')`))) await fail('the versions are not shown');
 if (!(await evaluate(`document.querySelector('#firmware-update')?.textContent === 'Firmware update available'`))) await fail('the masthead does not say a firmware is offered');
 await shot('smoke-software.png');
+// from 1.3 to 1.4 or later (the mock offers 2.5.0): the notes first, the button waits for the tick
+if (!(await evaluate(`document.body.textContent.includes('Before you install 1.4') && [...document.querySelectorAll('button')].find(b => b.textContent === 'Install the firmware').disabled`))) await fail('the notes on firmware 1.4 do not hold the install');
+await evaluate(`[...document.querySelectorAll('.warn-box input[type=checkbox]')][0].click(); true`);
+if (!(await waitFor(`![...document.querySelectorAll('button')].find(b => b.textContent === 'Install the firmware').disabled`))) await fail('the tick does not free the install');
 await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Install the firmware').click(); true`);
 if (!(await waitFor(`[...document.querySelectorAll('.card-head .v')].some(v => /uploading|verifying|installing|rebooting/.test(v.textContent))`))) await fail('the update did not start');
 if (!(await waitFor(`document.body.textContent.includes('Verify')`))) await fail('the steps are not listed');

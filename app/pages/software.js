@@ -5,7 +5,7 @@
 // elsewhere goes in the same way; the module checks the signature either way.
 
 import { h, pageHead, statusGrid } from '../ui.js';
-import { formatBytes, formatDate } from '../session.js';
+import { formatBytes, formatDate, firmwareAtLeast, FW14 } from '../session.js';
 import { VERSION } from '../version.js';
 
 const STEPS = {
@@ -13,6 +13,7 @@ const STEPS = {
     ['download', 'Download', ' from the backend.'],
     ['upload', 'Upload to the module', ' over the USB network.'],
     ['verify', 'Verify', ' the image on the module — its signature, by the module itself.'],
+    ['approve', 'Encedo approves the install', ' for this module and this release. The module asks; it has a minute to install.'],
     ['install', 'Install and reboot.', ' Both drives lock. The module is away for about 40 seconds.'],
   ],
   manager: [
@@ -128,28 +129,42 @@ function updateCard(session, view, kind, available, installed) {
   if (update) return h('div.card', {}, head, progressBody(update, view));
 
   const busyElsewhere = Boolean(state.update) && !['done', 'failed'].includes(state.update.step);
+  // From 1.3 to 1.4: no way back, another USB driver, and every later update approved by Encedo
+  const to14 = kind === 'firmware' && available && !firmwareAtLeast(installed, FW14) && firmwareAtLeast(available, FW14);
   return h('div.card', {},
     head,
     h('div.card-body', {},
       available
         ? [
             h('p.soft.measure', {}, 'A new firmware is available, signed for this module. Installing reboots the module: sessions end, both drives lock, and it is unreachable for about 40 seconds. Nothing in the keychain changes.'),
+            to14 ? before14(view) : null,
             h('div.row', {},
-              h('button.button', { type: 'button', disabled: busyElsewhere || state.online !== true || null, onclick: () => view.install(kind, available) }, `Install the ${label.toLowerCase()}`)),
+              h('button.button', { type: 'button', disabled: busyElsewhere || state.online !== true || (to14 && !view.ack14) || null, onclick: () => view.install(kind, available) }, `Install the ${label.toLowerCase()}`)),
           ]
         : h('p.soft', {}, state.online === false
             ? `The backend could not be asked whether there is a newer ${label.toLowerCase()}.`
             : `The ${label.toLowerCase()} is current, as far as the backend knows.`)));
 }
 
+/** What changes with firmware 1.4, read before the install; the button waits for the tick. */
+function before14(view) {
+  return h('div.stack-s.warn-box', {},
+    h('p', {}, h('b', {}, 'Before you install 1.4')),
+    h('ul', {},
+      h('li', {}, h('b', {}, 'There is no way back to 1.3.'), ' The bootloader refuses an older firmware.'),
+      h('li', {}, h('b', {}, 'On Windows, USB changes driver.'), ' 1.4 uses the network driver built into Windows 11, macOS and Linux. Remove the old Encedo driver (', h('span.mono', {}, 'encedo_cdcecm.inf'), ') first. Over the network nothing changes.'),
+      h('li', {}, h('b', {}, 'Later updates need Encedo’s approval.'), ' From 1.4 the module installs a firmware only when the backend confirms it is meant for this module.')),
+    h('label.choice-row', {}, h('input', { type: 'checkbox', checked: view.ack14 || null, onchange: (e) => view.acknowledge14(e.target.checked) }), h('span', {}, 'I have read this')));
+}
+
 const stepLabel = (u) => ({
-  download: 'downloading', upload: 'uploading', verify: 'verifying', install: 'installing',
+  download: 'downloading', upload: 'uploading', verify: 'verifying', approve: 'asking Encedo', install: 'installing',
   done: u.kind === 'firmware' ? 'rebooting' : 'reloading', failed: 'failed',
 })[u.step] ?? u.step;
 
 /** The update in flight: the steps, the bar while uploading, cancel, and what went wrong. */
 export function progressBody(update, view) {
-  const steps = STEPS[update.kind].filter(([id]) => update.source !== 'file' || id !== 'download');
+  const steps = STEPS[update.kind].filter(([id]) => (update.source !== 'file' || id !== 'download') && (id !== 'approve' || update.approve));
   const order = steps.map(([id]) => id);
   const current = update.step === 'done' ? order.length : update.step === 'failed' ? -1 : order.indexOf(update.step);
   const pct = update.total ? Math.min(100, Math.round((update.loaded / update.total) * 100)) : 0;
@@ -195,7 +210,9 @@ function fileCard(session, view) {
   return h('div.card', {},
     h('div.card-head', {}, h('span', {}, 'Without the backend'), h('span.v', {}, picked ? picked.name : 'a firmware file')),
     h('div.card-body', {},
-      h('p.soft.measure', {}, 'Upload a firmware file you obtained elsewhere. The module verifies its signature either way, and refuses what Encedo did not sign. There is no way back to the version it runs now.'),
+      h('p.soft.measure', {}, session.fw14
+        ? 'Upload a firmware file you obtained elsewhere. The module verifies its signature, and installs it only with Encedo’s approval: this browser asks api.encedo.com, so the module itself needs no internet, but a computer with no connection at all cannot install firmware.'
+        : 'Upload a firmware file you obtained elsewhere. The module verifies its signature either way, and refuses what Encedo did not sign. There is no way back to the version it runs now.'),
       input,
       picked
         ? h('div.stack-s', {},

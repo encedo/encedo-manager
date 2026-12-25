@@ -9,7 +9,7 @@ import {
   isUnpersonalised, storageMode, parseStorageMode, gbToSectors, sectorsToGb, isPrefix, isPlayground, pairLink, versionNumber, SIGNIN_SCOPE, USER_SCOPE,
   describeKey, asciiText, parseKeyBytes, buildShareCode, shareCodeText, parseShareCode,
   toB64Text, asB64Field, asLabel, isAsciiLabel, bytesToB64, b64ByteLength, textByteLength,
-  DESCR_BYTES, LABEL_CHARS, originAllows, checkOrigin, defaultOrigin, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, ipProblem, isOwnDomain, isEmail, certificateDer, toPem, bridgeName, firmwareAtLeast, BRIDGE_FIRMWARE, nameRefusal,
+  DESCR_BYTES, descrBytesFor, keyState, signsOnly, LABEL_CHARS, originAllows, checkOrigin, defaultOrigin, DEFAULT_ORIGINS, PLAYGROUND_ORIGINS, ORIGIN_MAX, ipProblem, isOwnDomain, isEmail, certificateDer, toPem, bridgeName, firmwareAtLeast, BRIDGE_FIRMWARE, nameRefusal,
 } from '../app/session.js';
 import { filterKeys, sortKeys } from '../app/pages/keychain.js';
 import { pageOf } from '../app/table.js';
@@ -1791,4 +1791,117 @@ test('after a wipe a PPA reached by another name under ence.do is followed to my
   assert.equal(wipedHomeUrl(served('https://dev.ence.do'), { model: 'epa', playground: false }, at('/')), null, 'an EPA drops out on purpose');
   assert.equal(wipedHomeUrl(served('https://test.playground.ence.do'), { model: 'ppa', playground: true }, at('/')), null, 'a playground module keeps its name');
   assert.equal(wipedHomeUrl({ ...served('https://dev.ence.do'), service: true }, ppa, at('/')), null, 'the service mode stays where it is');
+});
+
+// ---- firmware 1.4 ------------------------------------------------------------------------
+
+test('firmware 1.4: a key with phone approval, days and a fixed description; disabled and enabled again; what unpairing a phone does to it', async () => {
+  const own = await ownModule({ fw14: true });
+  try {
+    const s = new Session(own.urls);
+    await s.waitForDevice({ intervalMs: 10 });
+    await s.prepare();
+    assert.equal(s.fw14, true);
+    await s.signIn('demo', { remember: true });
+    await s.loadKeys();
+    const phones = s.pairedPhones().filter((p) => p.kid);
+    assert.equal(phones.length, 2, 'the mock keychain holds two phones');
+    const [a, b] = phones;
+
+    const kid = await s.createKey({ label: 'Contracts', type: 'ED25519', mode: null, descr: '', approvers: [a.kid, b.kid], nbf: 1798761600, exp: 1830297600 });
+    const key = s.state.keys.find((k) => k.kid === kid);
+    assert.deepEqual(key.approvers, [a.kid, b.kid]);
+    assert.deepEqual([key.nbf, key.exp, key.enabled, key.descrLocked], [1798761600, 1830297600, true, true], 'the module adds DESCR_RO to a key with approvers');
+    assert.equal(keyState(key, 1798761599), 'not_yet');
+    assert.equal(keyState(key, 1800000000), 'in_use');
+    assert.equal(keyState(key, 1830297600), 'expired');
+    assert.deepEqual(s.approvedBy(a.kid).map((k) => k.kid), [kid]);
+
+    const plain = await s.createKey({ label: 'Audit', type: 'AES256', descrLocked: true });
+    assert.equal(s.state.keys.find((k) => k.kid === plain).descrLocked, true, 'DESCR_RO asked for alone');
+
+    await s.renameKey(kid, 'Contracts 2027', 'bmV3');   // a locked description is not sent: no 409
+    assert.equal(s.state.keys.find((k) => k.kid === kid).label, 'Contracts 2027');
+
+    await s.setKeyEnabled(kid, false);
+    assert.equal(keyState(s.state.keys.find((k) => k.kid === kid)), 'disabled');
+    await s.setKeyEnabled(kid, true);
+    assert.equal(s.state.keys.find((k) => k.kid === kid).enabled, true);
+
+    const effect = s.unpairEffect(a.kid);
+    assert.equal(effect.length, 1);
+    assert.deepEqual(effect[0].others, [b.label || 'a phone'], 'the other phone can still approve');
+    const lone = await s.createKey({ label: 'Lone', type: 'MLDSA65', approvers: [a.kid] });
+    assert.deepEqual(s.unpairEffect(a.kid).find((x) => x.key.kid === lone).others, [], 'with one phone: nobody is left');
+
+    assert.equal(signsOnly('ED25519', null), true);
+    assert.equal(signsOnly('ED25519', 'ECDH,ExDSA'), false);
+    assert.equal(signsOnly('SECP256R1', 'ExDSA'), true);
+    assert.equal(signsOnly('SECP256R1', 'ECDH,ExDSA'), false);
+    assert.equal(signsOnly('CURVE25519', null), false);
+    assert.equal(descrBytesFor(s.state.version.fwv), 255);
+    assert.equal(descrBytesFor('Encedo nGINE FW v1.3.0'), 128);
+  } finally {
+    own.server.close();
+  }
+});
+
+test('firmware 1.4: an install goes through Encedo’s approval - the step is shown, the challenge goes to the broker, POST install_fw', async () => {
+  const own = await ownModule({ fw14: true });
+  try {
+    const s = new Session(own.urls);
+    await s.waitForDevice({ intervalMs: 10 });
+    await s.prepare();
+    await s.signIn('demo', { remember: true });
+    const steps = [];
+    s.addEventListener('change', () => { const st = s.state.update?.step; if (st && steps.at(-1) !== st) steps.push(st); });
+    const result = await s.updateFirmware({ version: NEW_FIRMWARE, pollInterval: 5 });
+    assert.deepEqual(steps, ['download', 'upload', 'verify', 'approve', 'install', 'done']);
+    assert.equal(result.approve, true, 'the page shows the approval step');
+    await s.waitForDevice({ intervalMs: 10 });
+    await s.prepare();
+    assert.equal(s.state.version.fwv, NEW_FIRMWARE, 'it came back on the new firmware');
+  } finally {
+    own.server.close();
+  }
+});
+
+test('firmware 1.4: a refusal of the broker is said in plain words, and nothing is installed', async () => {
+  for (const [status, body, words] of [[403, {}, 'does not allow this firmware'], [404, {}, 'does not know this firmware'], [400, { e: 'device' }, 'did not recognise this module']]) {
+    const own = await ownModule({ fw14: true });
+    const inner = own.server.listeners('request')[0];
+    own.server.removeAllListeners('request');
+    own.server.on('request', (req, res) => {
+      if (req.url.startsWith('/mockbroker/firmware/validate')) { res.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); return res.end(JSON.stringify(body)); }
+      return inner(req, res);
+    });
+    try {
+      const s = new Session(own.urls);
+      await s.waitForDevice({ intervalMs: 10 });
+      await s.prepare();
+      await s.signIn('demo', { remember: true });
+      const err = await s.updateFirmware({ version: NEW_FIRMWARE, pollInterval: 5 }).catch((e) => e);
+      assert.equal(err.code, 'update_not_approved', String(status));
+      assert.ok(err.message.includes(words), err.message);
+      assert.ok(err.message.includes('Nothing was installed'));
+      assert.equal(s.state.update.step, 'failed');
+    } finally {
+      own.server.close();
+    }
+  }
+});
+
+test('firmware 1.4: the personalisation sends the firmware update policy and a P-384 TLS key; 1.3 sends neither', async () => {
+  for (const fw14 of [true, false]) {
+    const fresh = await freshModule({ fw14 });
+    try {
+      const s = new Session(fresh.urls);
+      await s.waitForDevice({ intervalMs: 10 });
+      await s.prepare();
+      const result = await s.personalise({ ...FIELDS, upgrade: 'never', csr_key: 'p-384' }, { pollInterval: 10 });
+      assert.equal(result.config.policy.includes('fw_upgrade_disabled'), fw14, `fw14 ${fw14}`);
+    } finally {
+      fresh.server.close();
+    }
+  }
 });

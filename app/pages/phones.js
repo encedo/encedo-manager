@@ -3,7 +3,7 @@
 // by the Encedo Mobile Authenticator, with the module checking the reply.
 
 import { h, pageHead, colgroup } from '../ui.js';
-import { formatDate, pairLink } from '../session.js';
+import { formatDate, pairLink, MAX_PHONES } from '../session.js';
 import { qrSvg } from '../qr.js';
 
 const STEPS = [
@@ -38,12 +38,14 @@ export function renderPhones(session, view) {
 function phonesCard(session, phones, view, loading) {
   const { state } = session;
   return h('div.card', {},
-    h('div.card-head', {}, h('span', {}, 'Paired'), h('span.v', {}, loading ? 'reading' : `${phones.length} phone${phones.length === 1 ? '' : 's'}`)),
+    h('div.card-head', {}, h('span', {}, 'Paired'), h('span.v', {}, loading ? 'reading'
+      : session.fw14 ? `${phones.filter((p) => p.inKeychain).length} of ${MAX_PHONES} phones`   // DEV-560: the module pairs eight
+      : `${phones.length} phone${phones.length === 1 ? '' : 's'}`)),
     phones.length
       ? h('div.table-wrap', {}, h('table.fixed', {},
           colgroup(['30%', '14%', '32%', '24%']),
           h('thead', {}, h('tr', {}, ['Phone', 'Paired', 'Where it is'].map((c) => h('th', {}, c)), h('th', {}))),
-          h('tbody', {}, phones.flatMap((p) => [row(p, view), view.confirmUnpair === p.pid ? confirmRow(p, view) : view.tests[p.pid] && !view.tests[p.pid].busy ? testRow(view.tests[p.pid]) : null]))))
+          h('tbody', {}, phones.flatMap((p) => [row(session, p, view), view.confirmUnpair === p.pid ? confirmRow(session, p, view) : view.tests[p.pid] && !view.tests[p.pid].busy ? testRow(view.tests[p.pid]) : null]))))
       : h('div.card-body', {}, h('p.soft', {}, loading ? 'The keychain is being read; the phones are in it.' : 'None yet. Pair one below, and phone sign-in is offered first from then on.')),
     h('p.status-note', {},
       state.online === false
@@ -51,15 +53,17 @@ function phonesCard(session, phones, view, loading) {
         : 'Phone sign-in is offered first while at least one phone is paired. The password always works. Test sends one phone a push with eight digits; nothing is asked of it.'));
 }
 
-function row(p, view) {
+function row(session, p, view) {
   const asked = view.confirmUnpair === p.pid;
   const test = view.tests[p.pid];
   const open = asked || (test && !test.busy);
+  const approves = session.approvedBy(p.kid).length;   // firmware 1.4: keys that sign only with its approval
   return h(`tr${open ? '.open' : ''}`, {},
     h('td', {},
       h('b', { style: 'font-weight: 600;' }, p.label || '(no name)'),
       h('br'),
-      h('span.muted.mono.sub', { title: p.kid ? `kid ${p.kid}` : null }, `pid ${shortPid(p.pid)}`)),
+      h('span.muted.mono.sub', { title: p.kid ? `kid ${p.kid}` : null }, `pid ${shortPid(p.pid)}`),
+      approves ? [h('br'), h('span.tag', {}, `approves ${approves === 1 ? 'one key' : `${approves} keys`}`)] : null),
     h('td', {}, p.created ? formatDate(p.created) : '—'),
     whereCell(p),
     h('td.actions', {},
@@ -91,8 +95,10 @@ function whereCell(p) {
   return h('td.safe', {}, 'Keychain and broker');
 }
 
-function confirmRow(p, view) {
+function confirmRow(session, p, view) {
   const busy = view.busy === 'unpair';
+  // Firmware 1.4: the keys it approves, and whether another phone on each list stays paired
+  const effect = session.unpairEffect(p.kid);
   const what = !p.inKeychain
     ? 'The broker stops routing requests to it. There is no key in the module to remove.'
     : p.atBroker === null
@@ -101,8 +107,13 @@ function confirmRow(p, view) {
   return h('tr.detail', {}, h('td', { colspan: '4' },
     h('div.detail-body', { style: 'gap: 14px;' },
       h('p.soft.measure', {}, what),
+      effect.length ? h('div.stack-s', {},
+        h('p.measure', {}, h('b', {}, `${p.label || 'This phone'} approves signing with ${effect.length === 1 ? 'this key' : 'these keys'}:`)),
+        h('ul', { style: 'margin: 0 0 0 18px; line-height: 1.7;' }, effect.map(({ key, others }) => others.length
+          ? h('li', {}, h('b', {}, key.label || key.kid), ` — ${others.join(', ')} can still approve.`)
+          : h('li.risk', {}, h('b', {}, key.label || key.kid), ' — no other phone on its list is paired: this key will never sign again.')))) : null,
       h('div.row', {},
-        h('button.button.small.exposed', { type: 'button', disabled: busy || null, onclick: () => view.unpair(p) }, busy ? 'Unpairing…' : `Unpair ${p.label || 'this phone'}`),
+        h('button.button.small.exposed', { type: 'button', disabled: busy || null, onclick: () => view.unpair(p) }, busy ? 'Unpairing…' : effect.some((x) => !x.others.length) ? 'Unpair it anyway' : `Unpair ${p.label || 'this phone'}`),
         h('button.button.small.plain', { type: 'button', disabled: busy || null, onclick: () => view.cancelUnpair() }, 'Keep it')))));
 }
 
@@ -116,6 +127,14 @@ function pairCard(session, view) {
   if (pairing) return pairingCard(pairing, view);
 
   const offline = state.online === false;
+  // Firmware 1.4 (DEV-560): eight is the most; the ninth is refused with a 409 after the code is scanned
+  if (session.fw14 && session.pairedPhones().filter((p) => p.inKeychain).length >= MAX_PHONES) {
+    return h('div.card', {},
+      h('div.card-head', {}, h('span', {}, 'Pair a phone'), h('span.v', {}, `${MAX_PHONES} of ${MAX_PHONES} paired`)),
+      h('div.card-body', {},
+        h('p.measure', {}, 'Eight phones are paired, the most the module takes. Unpair one to pair another.'),
+        h('div.row', {}, h('button.button', { type: 'button', disabled: true }, 'Pair a phone'))));
+  }
   return h('div.card', {},
     h('div.card-head', {}, h('span', {}, 'Pair a phone'), h('span.v', {}, offline ? 'needs the backend' : 'about a minute')),
     h('div.card-body', {},

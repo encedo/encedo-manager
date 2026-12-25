@@ -509,10 +509,40 @@ export class Session extends EventTarget {
    * `descr` is the description field as base64 — it is bytes on the device, and
    * a caller that has text to put there encodes it with toB64Text() first.
    */
-  async createKey({ label, type, mode = null, descr = '' }) {
-    const { kid } = await this.hem.createKeyPair(undefined, asLabel(label), type, { descr: descrBytes(descr), mode });
+  async createKey({ label, type, mode = null, descr = '', nbf = null, exp = null, approvers = null, descrLocked = false }) {
+    // Firmware 1.4: a key with approvers gets DESCR_RO from the module itself; asked for, it is a name of the mode.
+    const policy = approvers?.length ? { approvers } : null;
+    const fullMode = [mode, descrLocked && !policy ? 'DESCR_RO' : null].filter(Boolean).join(',') || null;
+    const { kid } = await this.hem.createKeyPair(undefined, asLabel(label), type, { descr: descrBytes(descr), mode: fullMode, nbf, exp, policy });
     await this.loadKeys();
     return kid;
+  }
+
+  /** Firmware 1.4: disable a key (it stays, nothing can use it) or enable it again. */
+  async setKeyEnabled(kid, enabled) {
+    await this.hem.updateKey(undefined, kid, { enabled: Boolean(enabled) });
+    await this.loadKeys();
+  }
+
+  /** Whether the module runs firmware 1.4 or later: key limits, phone approval, an install approved by Encedo. */
+  get fw14() { return firmwareAtLeast(this.state.version?.fwv, FW14); }
+
+  /** The keys whose signatures this phone (its key's kid) approves (firmware 1.4). */
+  approvedBy(phoneKid) {
+    return phoneKid ? (this.state.keys ?? []).filter((k) => k.approvers?.includes(phoneKid)) : [];
+  }
+
+  /**
+   * What unpairing a phone does to the keys it approves: for each, the other
+   * phones on its list that are still paired. None left: the key never signs
+   * again - its list cannot be changed (DEV-489).
+   */
+  unpairEffect(phoneKid) {
+    const paired = new Map(this.pairedPhones().filter((p) => p.kid).map((p) => [p.kid, p.label || 'a phone']));
+    return this.approvedBy(phoneKid).map((key) => ({
+      key,
+      others: key.approvers.filter((kid) => kid !== phoneKid && paired.has(kid)).map((kid) => paired.get(kid)),
+    }));
   }
 
   /** Import someone else's public key, pasted as base64 or hex. */
@@ -533,7 +563,8 @@ export class Session extends EventTarget {
     const bytes = descrBytes(descr);
     const before = this.state.keys?.find((k) => k.kid === kid)?.descrB64 ?? null;
     const now = bytes?.length ? bytesToB64(bytes) : '';
-    const changed = before === null || now !== (before ?? '');
+    const locked = this.state.keys?.find((k) => k.kid === kid)?.descrLocked;   // DESCR_RO: a new description is 409
+    const changed = !locked && (before === null || now !== (before ?? ''));
     await this.hem.updateKey(undefined, kid, asLabel(label), changed ? bytes : undefined);
     await this.loadKeys();
   }
@@ -698,7 +729,8 @@ export class Session extends EventTarget {
     if (release) version = release.version;
     // `since` is when the current step began: the page counts the seconds of the long ones
     const step = (patch) => this.#set({ update: { ...this.state.update, ...patch, ...(patch.step && patch.step !== this.state.update?.step ? { since: Date.now() } : {}) } });
-    this.#set({ update: { kind, source, version, step: source === 'file' ? 'upload' : 'download', since: Date.now(), loaded: 0, total: bytes?.length ?? 0, size: bytes?.length ?? 0, result: null, error: null } });
+    // `approve`: the step of Encedo's approval is shown - a module on firmware 1.4 (DEV-530)
+    this.#set({ update: { kind, source, version, step: source === 'file' ? 'upload' : 'download', since: Date.now(), loaded: 0, total: bytes?.length ?? 0, size: bytes?.length ?? 0, result: null, error: null, approve: kind === 'firmware' && this.fw14 } });
     try {
       // An unpersonalised module takes an upgrade without a token — that is how
       // a module that shipped with old firmware gets current before its first use.
@@ -717,9 +749,16 @@ export class Session extends EventTarget {
       const result = kind === 'firmware'
         ? await this.hem.waitFirmwareCheck(token, { pollInterval, signal })
         : await this.hem.waitUiCheck(token, { pollInterval, signal });
-      step({ step: 'install', result });
+      // Firmware 1.4 (DEV-530): the check hands over a challenge, which Encedo approves for this
+      // module and this release; the answer goes to the module within 60 s, and only once.
+      let approval = null;
+      if (kind === 'firmware' && result && typeof result === 'object') {
+        step({ step: 'approve', approve: true });
+        approval = await this.hem.broker.firmwareValidate(result);
+      }
+      step({ step: 'install', result: result === true ? true : null });
       if (kind === 'firmware') {
-        await this.hem.installFirmware(token);
+        await this.hem.installFirmware(token, approval ? { approval } : {});
         // The module reboots into the new firmware. Everything unlocked locks and every token dies with it.
         this.hem.clearKeys();
         step({ step: 'done' });
@@ -949,7 +988,10 @@ export class Session extends EventTarget {
       }
       if (custom) cfg.gen_csr = true;
       const policy = (fields.policy ?? []).filter((p) => POLICIES.some(([name]) => name === p));
+      // Firmware 1.4 (DEV-557): the upgrade paths closed until a wipe - never by default
+      if (this.fw14 && UPGRADE_POLICIES[fields.upgrade]) policy.push(UPGRADE_POLICIES[fields.upgrade]);
       if (policy.length) cfg.policy = policy;
+      if (custom && this.fw14 && fields.csr_key === 'p-384') cfg.csr_key = 'p-384';   // DEV-547: the TLS key of gen_csr
       // only offered for a name of the owner's own on a PPA; otherwise the init is as it was
       if (mode === 'ence' && !epa && typeof fields.allow_bridge === 'boolean') cfg.allow_bridge = fields.allow_bridge;
       const init = await this.hem.initialize({ mnemonic: words }, fields.password, cfg);
@@ -1344,6 +1386,9 @@ export function pairLink(qrText) {
  * The device policy (firmware 1.3, DEV-447): set once in the personalisation,
  * read back in the config, never changed afterwards. Absent means off.
  */
+/** Firmware 1.4 (DEV-557): how firmware updates may come, set once; 'allowed' sends nothing. */
+export const UPGRADE_POLICIES = { allowed: null, no_usb: 'usbmode_disabled', never: 'fw_upgrade_disabled' };
+
 export const POLICIES = [
   ['raw_ecdh_enabled', 'Allow raw ECDH', 'ECDH may hand back the raw shared secret, not only a key derived from it inside the module. Some protocols need it; the secret then leaves the module.'],
   ['pubkey_in_search', 'Public keys in a key search', 'A key search may return the public half of each key it finds.'],
@@ -1357,6 +1402,10 @@ export const POLICIES = [
  */
 /** The first firmware that keeps the bridge-mode flag (DEV-544). */
 export const BRIDGE_FIRMWARE = '1.4.0';
+/** Firmware 1.4: key limits, phone approval, at most 8 phones, an install approved by Encedo. */
+export const FW14 = '1.4.0';
+/** The most phones firmware 1.4 pairs (DEV-560). */
+export const MAX_PHONES = 8;
 
 /**
  * Whether the firmware the module runs is `min` or later. fwv is the module's own text
@@ -1597,7 +1646,33 @@ export function describeKey(k) {
     descrB64,
     descrHex: bytesToHex(trimField(k.description)),
     pubkey: k.pubkey ? bytesToB64(k.pubkey) : null,   // only from a list on a module with pubkey_in_list
+    // Firmware 1.4 (DEV-489 / DEV-548): fixed when the key was made, except `enabled`
+    enabled: k.enabled !== false,
+    nbf: k.nbf ?? null,
+    exp: k.exp ?? null,
+    approvers: k.policy?.approvers ?? null,          // kids of the paired apps that approve its signatures
+    descrLocked: flags.includes('DESCR_RO'),
+    system: algorithm === 'GENERIC_DER' || flags.includes('CERT'),   // TLS key and certificate: cannot be disabled
   };
+}
+
+/** Firmware 1.4: what a key's limits mean right now, by this computer's clock (the module goes by its own). */
+export function keyState(k, now = Math.floor(Date.now() / 1000)) {
+  if (!k.enabled) return 'disabled';
+  if (k.nbf !== null && now < k.nbf) return 'not_yet';
+  if (k.exp !== null && now >= k.exp) return 'expired';
+  return 'in_use';
+}
+
+/**
+ * The key types a phone's approval can guard: they sign and do nothing else
+ * (DEV-489) - SECP* with ExDSA alone, Ed25519 without ECDH, Ed448, ML-DSA.
+ */
+export function signsOnly(type, mode) {
+  const usage = String(mode ?? '').split(',').filter((n) => n && n !== 'DESCR_RO');
+  if (/^SECP/.test(type)) return usage.length === 1 && usage[0] === 'ExDSA';
+  if (type === 'ED25519') return usage.every((n) => n === 'ExDSA');
+  return type === 'ED448' || /^MLDSA/.test(type);
 }
 
 /**
@@ -1609,6 +1684,8 @@ export function describeKey(k) {
  */
 export const LABEL_CHARS = 64;
 export const DESCR_BYTES = 128;
+/** Firmware 1.4 doubles the description again (DEV-548): 255 bytes. */
+export const descrBytesFor = (fwv) => (firmwareAtLeast(fwv, FW14) ? 255 : DESCR_BYTES);
 
 /** The label is ASCII and nothing else: 0x20 to 0x7F, the range the module stores. */
 export const isAsciiLabel = (value) => [...String(value ?? '')]
@@ -1802,6 +1879,15 @@ function updateError(e, kind, step) {
     return say(kind === 'firmware'
       ? `The module refused this file. It is not a ${what} image signed by Encedo for this module (a PPA takes PPA firmware only). ${kept}`
       : `The module refused this file. It is not a ${what} signed by Encedo. ${kept}`, 'update_refused');
+  }
+  if (step === 'approve') {
+    if (e.code === 'fw_device') return say(`Encedo did not recognise this module, so it did not approve the install. ${kept}`, 'update_not_approved');
+    if (e.code === 'fw_not_allowed') return say(`Encedo does not allow this firmware on this module. ${kept}`, 'update_not_approved');
+    if (e.code === 'fw_unknown') return say(`Encedo does not know this firmware release, so it did not approve the install. ${kept}`, 'update_not_approved');
+    if (['broker_error', 'network', 'timeout'].includes(e.code)) return say(`From firmware 1.4 the module installs only what Encedo approves, and api.encedo.com did not answer this browser. ${kept}`, 'update_not_approved');
+  }
+  if (step === 'install' && kind === 'firmware' && (e.code === 'http_406' || e.code === 'http_409')) {
+    return say(`The module did not take Encedo's approval: it came too late or did not match. Install again. ${kept}`, 'update_not_approved');
   }
   if (step === 'upload' && e.code === 'http_413') return say(`The file is too large to be a ${what}. ${kept}`, 'update_refused');
   if (step === 'upload' && e.code === 'http_400') return say(`The module did not take the file as a ${what}. ${kept}`, 'update_refused');

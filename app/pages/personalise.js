@@ -297,10 +297,41 @@ function settingsStep(session, view, refresh) {
     part('Permanent', 'Chosen once and kept for the life of the module. To change any of it, wipe the module and personalise it again.'),
     fold(view.open, 'policy', 'Key policy', null, polSum,
       h('div.switch-group', {}, POLICIES.map(([k]) => row(k, policy.has(k), (v) => { if (v) policy.add(k); else policy.delete(k); f.policy = [...policy]; })))),
+    view.tlsKeyChoice() ? tlsKeyFold(view) : null,
+    view.fw14Options() ? upgradeFold(view) : null,
     fold(view.open, 'cc', labelled('Self-tests', 'cc'), null, ccSum, [
       h('p.soft', { style: 'font-size: 14px;' }, 'All four on is CC mode. A test turned off stays off: it is set once.'),
       h('div.switch-group', {}, CC_TESTS.map(([k, bit]) => row(k, !(f.cc_mode & bit), (v) => { f.cc_mode = v ? f.cc_mode & ~bit : f.cc_mode | bit; })))]),
     view.hasDrives() ? drives(session, view) : null);
+}
+
+/** A choice of one, as radio rows: [value, title, words under it, rust]. */
+function radioRows(name, value, rows, set) {
+  return h('div.stack-s', { style: 'padding: 4px 0 12px;' }, rows.map(([v, title, text, risk]) => h('label.choice-row', {},
+    h('input', { type: 'radio', name, checked: v === value || null, onchange: () => set(v) }),
+    h('span', {}, title, h(risk ? 'small.risk' : 'small', {}, text)))));
+}
+
+/** Firmware 1.4 (DEV-547): the curve of the key behind the module's own name. */
+function tlsKeyFold(view) {
+  const f = view.form;
+  const sum = h('span.sum', {}, f.csr_key === 'p-384' ? 'P-384' : 'P-256');
+  return fold(view.open, 'tlskey', 'TLS key', null, sum, radioRows('csr_key', f.csr_key, [
+    ['p-256', 'P-256', 'The default. A browser connects in about 0.05 s.'],
+    ['p-384', 'P-384', 'A longer key for the module’s own name, signed with SHA-384. Each new connection takes about 0.16 s.'],
+  ], (v) => { f.csr_key = v; sum.textContent = v === 'p-384' ? 'P-384' : 'P-256'; }));
+}
+
+/** Firmware 1.4 (DEV-557): whether firmware updates may come at all, set until a wipe. */
+function upgradeFold(view) {
+  const f = view.form;
+  const said = { allowed: 'allowed', no_usb: 'not through USB mode', never: 'never' };
+  const sum = h('span.sum', {}, said[f.upgrade] ?? said.allowed);
+  return fold(view.open, 'upgrade', 'Firmware updates', null, sum, radioRows('upgrade', f.upgrade ?? 'allowed', [
+    ['allowed', 'Allowed', 'Recommended. Updates come from Encedo, signed for this module, and carry the security fixes.'],
+    ['no_usb', 'Not through USB mode', view.epa ? 'On an EPA USB mode is the only way: no firmware can be installed until a wipe.' : 'Updates install only over the network, with Encedo’s approval.', view.epa],
+    ['never', 'Never', 'No firmware can be installed, security fixes included, until the module is wiped.', true],
+  ], (v) => { f.upgrade = v; sum.textContent = said[v]; }));
 }
 
 /** The split of the card, chosen once. */
@@ -348,7 +379,10 @@ function checkStep(session, view) {
     section('Changeable options', 'settings', [['Time from Encedo', yes(f.trusted_ts)], ['Remote management', yes(f.trusted_backend)], ['Key search, no token', yes(f.allow_keysearch)],
       ...(view.hasDrives() ? [['DNS on USB', yes(f.dnsd)]] : []),
       ...(view.bridgeName() ? [['Bridge mode', f.allow_bridge ? h('span', {}, 'on', h('span.muted', {}, ' · also '), h('span.mono', {}, view.bridgeName())) : yes(false)]] : []), ['Web origins', h('span.mono', {}, view.origin())]]),
-    section('Permanent', 'settings', [['Key policy', pol], ['Self-tests', ccSummary(f.cc_mode)], ...disk], h('span.tag.once', {}, 'cannot change later')));
+    section('Permanent', 'settings', [['Key policy', pol],
+      ...(view.tlsKeyChoice() ? [['TLS key', f.csr_key === 'p-384' ? 'P-384' : 'P-256']] : []),
+      ...(view.fw14Options() ? [['Firmware updates', f.upgrade === 'never' ? h('span.risk', {}, 'never, until a wipe') : f.upgrade === 'no_usb' ? 'not through USB mode' : 'allowed']] : []),
+      ['Self-tests', ccSummary(f.cc_mode)], ...disk], h('span.tag.once', {}, 'cannot change later')));
 }
 
 // -- working ----------------------------------------------------------------------------

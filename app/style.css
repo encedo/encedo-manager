@@ -138,7 +138,9 @@ tr.detail > td { padding: 0; background: var(--sunken); }
 @media (max-width: 860px) { .share-out { grid-template-columns: 1fr; } }
 /* Start-aligned, so a field with a hint under it does not push its input off the line. */
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; align-items: start; }
-@media (max-width: 720px) { .form-grid { grid-template-columns: 1fr; } }
+/* Create key pair: label and description half as wide again, type and use what is left (owner, 2026-12-25) */
+.form-grid.wide-first { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); }
+@media (max-width: 720px) { .form-grid, .form-grid.wide-first { grid-template-columns: 1fr; } }
 
 /* ---- surfaces -------------------------------------------------------- */
 .card { background: var(--surface); border: 1px solid var(--rule); border-radius: 5px; box-shadow: var(--shadow-sm); overflow: hidden; }
@@ -521,3 +523,8 @@ table.kv td { vertical-align: baseline; overflow-wrap: anywhere; }
 .test-res { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 .test-code { font-family: var(--mono); font-size: 24px; letter-spacing: .1em; color: var(--sealed); }
 td.actions .button + .button { margin-left: 8px; }
+
+/* Firmware 1.4: what to read before the install (software page) */
+.warn-box { padding: 14px 16px; background: var(--exposed-soft); border: 1px solid var(--exposed-line); border-radius: 5px; }
+.warn-box ul { margin: 0 0 0 18px; line-height: 1.7; }
+.warn-box .choice-row { background: var(--surface); }

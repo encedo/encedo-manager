@@ -44,6 +44,7 @@ const newKid = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => 
 const hexBytes = (hex) => Uint8Array.from(hex.match(/../g) ?? [], (b) => parseInt(b, 16));
 const b64urlText = (text) => Buffer.from(text, 'utf8').toString('base64url');
 const FIRMWARE = 'Encedo nGINE FW v1.3.0';
+const FIRMWARE_14 = 'Encedo nGINE FW v1.4.0';   // createMock({ fw14 }): key limits, 8 phones, an install approved by the broker
 /** What the mock backend announces at check-in, and what the module runs once installed. */
 export const NEW_FIRMWARE = 'v2.5.0+mock';
 export const NEW_MANAGER = '2.1.0+mock';
@@ -165,6 +166,8 @@ async function buildLogs(keys) {
 // a secret key has none to give.
 const listed = (keys, withPub = false) => keys.map(({ pubkey, ...rest }) =>
   (withPub && !/(^|,)(AES|SHA)/.test(rest.type) ? { ...rest, pubkey } : rest));
+/** FW 1.4: what a key carries besides 1.3's fields - enabled for every key, the rest when set. */
+const limitsOf = (k) => (k.enabled === undefined ? {} : { enabled: k.enabled, ...(k.nbf ? { nbf: k.nbf } : {}), ...(k.exp ? { exp: k.exp } : {}), ...(k.policy ? { policy: k.policy } : {}) });
 
 /**
  * What a key may be used for, as the module reports it back in the type
@@ -174,7 +177,10 @@ const listed = (keys, withPub = false) => keys.map(({ pubkey, ...rest }) =>
  */
 const USES = { CURVE25519: 'ECDH', CURVE448: 'ECDH', ED25519: 'ExDSA', ED448: 'ExDSA' };
 // Ed25519 told to agree as well keeps signing: the module reports ECDH,ExDSA for ECDH.
-const usesFor = (type, mode = null) => (type === 'ED25519' && mode?.includes('ECDH') ? 'ECDH,ExDSA' : mode ?? USES[type] ?? null);
+const usesFor = (type, mode = null) => {
+  mode = String(mode ?? '').split(',').filter((n) => n && n !== 'DESCR_RO').join(',') || null;   // FW 1.4: DESCR_RO is no use
+  return type === 'ED25519' && mode?.includes('ECDH') ? 'ECDH,ExDSA' : mode ?? USES[type] ?? null;
+};
 /**
  * A paired phone's key: the description is 'EXTAID' followed by the bytes the
  * pid is the base64 of, so that the field's base64 reads 'RVhUQUlE' + pid —
@@ -183,7 +189,7 @@ const usesFor = (type, mode = null) => (type === 'ED25519' && mode?.includes('EC
 export const PHONE_PIDS = { pixel: 'UElELW1vY2stMQ==', iphone: 'UElELW1vY2stMg==' };
 const phoneDescr = (pid) => [...Buffer.from('EXTAID', 'utf8'), ...Buffer.from(pid, 'base64')];
 
-export async function createMock({ password = 'demo', eid = 'mock-eid-0001', approveAfter = 3, personalised = true, playground = false, epa = false, policy = ['pubkey_in_search', 'pubkey_in_list'] } = {}) {
+export async function createMock({ password = 'demo', eid = 'mock-eid-0001', approveAfter = 3, personalised = true, playground = false, epa = false, policy = ['pubkey_in_search', 'pubkey_in_list'], fw14 = false } = {}) {
   // DEV-535: the device key (spk) is made at power-up: a reboot makes a new one.
   let devKeys = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']);
   let spk = b64(new Uint8Array(await crypto.subtle.exportKey('raw', devKeys.publicKey)));
@@ -223,7 +229,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
     // Software: what the module runs, and an upload in flight. The check
     // answers 202 twice before it says yes, the way a real module verifies in
     // the background; an image whose first byte is 0xff does not verify.
-    fwv: FIRMWARE,
+    fwv: fw14 ? FIRMWARE_14 : FIRMWARE,
     uis: INSTALLED_UIS,           // the installed Manager: base64 SHA-256 of its manifest
     upgrade: { fw: null, ui: null },          // { size, checks }
     pendingHostname: null,
@@ -430,10 +436,14 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
         if (++up.checks < 3) return [202, null];
         // As firmware 1.3: 201/202 while checking, 200 with no body when it passed, 406 when it did not.
         if (up.bad) return [406, null];
+        // Firmware 1.4 (DEV-530): the 200 of check_fw is a challenge for the broker; every one is new.
+        if (slot === 'fw' && fw14) { up.nonce = b64(crypto.getRandomValues(new Uint8Array(16))); return [200, { fws: 'FWS', newfws: 'NEWFWS', epk: 'EPK', nonce: up.nonce, mac: 'MAC', genuine: 'G', sig: 'S' }]; }
         return [200, null];
       }
       if (op.startsWith('install_')) {
         if (up.checks < 3 || up.bad) return [409, { error: 'not verified' }];
+        if (slot === 'fw' && fw14 && method !== 'POST') return [404, { error: 'not found' }];   // 1.4: GET install_fw is gone
+        if (slot === 'fw' && fw14 && body?.response !== `APPROVED-${up.nonce}`) return [406, { error: 'the approval does not match' }];
         state.upgrade[slot] = null;
         if (slot === 'fw') {
           // The module reboots into the new firmware: drives lock, uptime restarts.
@@ -538,6 +548,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
     // after which the phone is a key in the keychain with 'EXTAID' + pid for a description.
     if (p === '/mock/api/auth/ext/init') {
       if (!scopeOf(req) || roleOf(req) !== 'U') return [403, { error: 'scope' }];
+      if (fw14 && state.keys.filter((k) => String(k.descr ?? '').startsWith('RVhUQUlE')).length >= 8) return [409, null];   // DEV-560
       return [200, { eid, request: 'REQ-' + body.epk }];
     }
     if (p === '/mock/api/auth/ext/validate') {
@@ -568,7 +579,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       const [offset = 0, limit = 15] = p.split('/').slice(5, 7).map(Number);
       const page = state.keys.slice(offset, offset + Math.min(limit, 15));
       const withPub = p.split('/')[7] === 'pubkey' && state.config.policy.includes('pubkey_in_list');
-      return [200, { offset, deleted: 0, invalid: 0, total: state.keys.length, listed: page.length, list: listed(page, withPub) }];
+      return [200, { offset, deleted: 0, invalid: 0, total: state.keys.length, listed: page.length, list: listed(page, withPub).map((k) => ({ ...k, ...(fw14 && k.enabled === undefined ? { enabled: true } : {}) })) }];
     }
     if (p === '/mock/api/keymgmt/search' && method === 'POST') {
       // as the firmware: without a token, only with allow_keysearch and a prefix of at least 6 bytes
@@ -589,13 +600,20 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       // as the firmware: keymgmt:get, keymgmt:gen or keymgmt:use of that key (SDK REQUIRED_SCOPES)
       if (!['keymgmt:get', 'keymgmt:gen', `keymgmt:use:${p.split('/').pop()}`].includes(scopeOf(req))) return [403, { error: 'scope' }];
       const k = state.keys.find((x) => x.kid === p.split('/').pop());
-      return k ? [200, { type: k.type, label: k.label, ...(k.descr ? { descr: k.descr } : {}), created: k.created, updated: k.updated, pubkey: k.pubkey }] : [404, { error: 'no such key' }];
+      return k ? [200, { type: k.type, label: k.label, ...(k.descr ? { descr: k.descr } : {}), created: k.created, updated: k.updated, pubkey: k.pubkey, ...limitsOf(k), ...(fw14 && k.enabled === undefined ? { enabled: true } : {}) }] : [404, { error: 'no such key' }];
     }
     if (p === '/mock/api/keymgmt/create' && method === 'POST') {
       if (scopeOf(req) !== 'keymgmt:gen') return [403, { error: 'scope' }];
       const kid = newKid();
-      const type = ['PKEY', usesFor(body.type, body.mode), body.type].filter(Boolean).join(',');
-      const made = { kid, label: body.label, type, descr: body.descr ?? '', created: nowSecs(), updated: nowSecs(), pubkey: Buffer.from(kid.repeat(4).slice(0, 32), 'utf8').toString('base64') };
+      const extra = [];
+      let limits = {};
+      if (fw14) {   // DEV-489 / DEV-548: DESCR_RO asked for, APPROVAL / POL / DESCR_RO with a policy
+        if (body.policy) extra.push('DESCR_RO', 'APPROVAL', 'POL');
+        else if (String(body.mode ?? '').split(',').includes('DESCR_RO')) extra.push('DESCR_RO');
+        limits = { enabled: true, ...(body.nbf ? { nbf: body.nbf } : {}), ...(body.exp ? { exp: body.exp } : {}), ...(body.policy ? { policy: body.policy } : {}) };
+      }
+      const type = ['PKEY', usesFor(body.type, body.mode), ...extra, body.type].filter(Boolean).join(',');
+      const made = { kid, label: body.label, type, descr: body.descr ?? '', created: nowSecs(), updated: nowSecs(), pubkey: Buffer.from(kid.repeat(4).slice(0, 32), 'utf8').toString('base64'), ...limits };
       state.keys.unshift(made);
       const { pubkey, descr, ...stored } = made;
       return [200, { ...stored, ...(descr ? { descr } : {}), ...(body.return_pubkey ? { pubkey } : {}) }];
@@ -612,8 +630,14 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       if (!k) return [404, { error: 'no such key' }];
       // as the firmware with DEV-519: what is not sent is kept, "" removes the description, neither field is 400,
       // and a paired phone's entry takes a new label but no description (409)
-      if (body.label === undefined && body.descr === undefined) return [400, { error: 'nothing to change' }];
+      if (body.label === undefined && body.descr === undefined && (!fw14 || body.enabled === undefined)) return [400, { error: 'nothing to change' }];
       if (body.descr !== undefined && String(k.descr ?? '').startsWith('RVhUQUlE')) return [409, { error: 'pairing record' }];
+      if (fw14 && body.descr !== undefined && k.type.split(',').includes('DESCR_RO')) return [409, { error: 'read-only description' }];   // DEV-548
+      if (fw14 && body.enabled !== undefined) {
+        if (typeof body.enabled !== 'boolean') return [400, { error: 'enabled' }];
+        if (/(^|,)(GENERIC_DER|CERT)(,|$)/.test(k.type)) return [409, { error: 'system record' }];
+        k.enabled = body.enabled;
+      }
       if (body.label !== undefined) k.label = body.label;
       if (body.descr !== undefined) k.descr = body.descr;
       k.updated = nowSecs();
@@ -710,6 +734,10 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       if (prefix === 'go') return [409, { error: 'reserved' }];   // kept back by the broker: the bridge names live under go.ence.do
       return ['my', 'ann', 'demo'].includes(prefix) ? [200, { taken: true }] : [404, { error: 'free' }];
     }
+    if (p === '/mockbroker/firmware/validate' && method === 'POST') {   // DEV-530: the broker approves this module and release
+      if (!body?.genuine || !body?.sig) return [400, { e: 'device' }];
+      return [200, { iss: 'api.encedo.com', response: `APPROVED-${body.nonce}` }];
+    }
     if (p.startsWith('/mockbroker/download/')) {
       // An image: a few KB of bytes with a header, so a page has something to upload.
       const kind = p.split('/')[3];
@@ -800,8 +828,8 @@ export async function createServer(opts = {}) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const port = Number(process.argv[2] ?? 8080);
-  const flags = process.argv.slice(3);   // fresh (out of the box), epa, playground
-  const server = await createServer({ personalised: !flags.includes('fresh'), epa: flags.includes('epa'), playground: flags.includes('playground') });
+  const flags = process.argv.slice(3);   // fresh (out of the box), epa, playground, fw14 (firmware 1.4)
+  const server = await createServer({ personalised: !flags.includes('fresh'), epa: flags.includes('epa'), playground: flags.includes('playground'), fw14: flags.includes('fw14') });
   server.listen(port, '127.0.0.1', () => {
     console.log(`Encedo HEM Manager dev server`);
     console.log(`  real module:  http://localhost:${port}/`);

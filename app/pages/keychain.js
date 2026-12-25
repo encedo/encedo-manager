@@ -4,7 +4,7 @@ import { h, pageHead, field, select, statusGrid, render, copyControl, colgroup }
 import { pageOf, pagerFoot } from '../table.js';
 import {
   formatDate, parseShareCode, describeError, toB64Text,
-  LABEL_CHARS, DESCR_BYTES, b64ByteLength, textByteLength, isAsciiLabel,
+  LABEL_CHARS, DESCR_BYTES, descrBytesFor, b64ByteLength, textByteLength, isAsciiLabel, keyState, signsOnly,
 } from '../session.js';
 import { qrSvg } from '../qr.js';
 
@@ -64,8 +64,8 @@ export function usesOf(type, { importing = false } = {}) {
 }
 
 /** The field is always there; it can be changed only where the type leaves a choice. */
-function usesField(type, { importing = false } = {}) {
-  const mode = h('select', { onchange: () => say() });
+function usesField(type, { importing = false, onchange = null } = {}) {
+  const mode = h('select', { onchange: () => { say(); onchange?.(); } });
   const box = field('What it may do', mode, ' ');
   const hint = box.querySelector('.hint');
   let typeHint = '';
@@ -89,19 +89,21 @@ const labelCount = (value) => {
   if (!isAsciiLabel(value)) return { text: 'ASCII only, 0x20–0x7F', over: true };
   return { text: `${value.length} / ${LABEL_CHARS}`, over: value.length > LABEL_CHARS };
 };
+// The description holds 128 bytes, 255 on firmware 1.4 (DEV-548).
+let descrMax = DESCR_BYTES;
 const b64Count = (value) => {
   const bytes = b64ByteLength(value);
   if (bytes === null) return { text: 'not base64', over: true };
-  return { text: `${bytes} / ${DESCR_BYTES} bytes`, over: bytes > DESCR_BYTES };
+  return { text: `${bytes} / ${descrMax} bytes`, over: bytes > descrMax };
 };
 const textCount = (value) => {
   const bytes = textByteLength(value);
-  return { text: `${bytes} / ${DESCR_BYTES} bytes`, over: bytes > DESCR_BYTES };
+  return { text: `${bytes} / ${descrMax} bytes`, over: bytes > descrMax };
 };
 
 // The key id rides under the label rather than in a column of its own: it is
 // what identifies a key everywhere else, and it is too long to truncate twice.
-const B64_CHARS = Math.ceil(DESCR_BYTES / 3) * 4;      // as many base64 characters as the field can fill
+const b64Chars = () => Math.ceil(descrMax / 3) * 4;   // as many base64 characters as the field can fill
 
 const COLUMNS = [
   { id: 'label', label: 'Label' },
@@ -111,6 +113,7 @@ const COLUMNS = [
 ];
 export function renderKeychain(session, view) {
   const keys = session.state.keys;
+  descrMax = descrBytesFor(session.state.version?.fwv);
 
   // Search, sort and paging repaint the table alone, so the caret stays put.
   const listBox = h('div');
@@ -132,7 +135,7 @@ export function renderKeychain(session, view) {
       h('div.row', {},
         h('button.button', { type: 'button', onclick: () => view.showForm('create') }, 'Create key pair'),
         h('button.button.plain', { type: 'button', onclick: () => view.showForm('import') }, 'Import public key'))),
-    view.form === 'create' ? createForm(view) : null,
+    view.form === 'create' ? createForm(session, view) : null,
     view.form === 'import' ? importForm(view) : null,
     listBox,
   ];
@@ -166,7 +169,7 @@ function listCard(session, view, paintList) {
       ? h('div.table-wrap', {}, h('table.fixed', {},
           colgroup(['36%', '20%', '14%', '16%', '14%']),
           h('thead', {}, headerRow(view, paintList)),
-          h('tbody', {}, page.rows.flatMap((k) => [row(k, view, paintList), view.open === k.kid ? detailRow(session, k, view) : null]))))
+          h('tbody', {}, page.rows.flatMap((k) => [row(session, k, view, paintList), view.open === k.kid ? detailRow(session, k, view) : null]))))
       : h('div.card-body', {}, h('p.soft', {}, keys.length ? `Nothing here matches “${view.q}”.` : 'No keys yet. Create a key pair, or import someone else’s public key.')),
     found.length ? pagerFoot(page, view, paintList) : null);
 }
@@ -189,7 +192,19 @@ function headerRow(view, paintList) {
   ]);
 }
 
-function row(k, view, paintList) {
+/** Firmware 1.4: what limits a key, as tags under where it is - the state first, a phone's approval after. */
+function limitTags(k) {
+  const st = keyState(k);
+  const tags = [];
+  if (st === 'disabled') tags.push(h('span.tag.once', {}, 'disabled'));
+  else if (st === 'expired') tags.push(h('span.tag.once', {}, `expired ${formatDate(k.exp)}`));
+  else if (st === 'not_yet') tags.push(h('span.tag', {}, `from ${formatDate(k.nbf)}`));
+  else if (k.exp !== null) tags.push(h('span.tag', {}, `until ${formatDate(k.exp)}`));
+  if (k.approvers) tags.push(h('span.tag', {}, 'phone approval'));
+  return tags.flatMap((t) => [h('br'), t]);
+}
+
+function row(session, k, view, paintList) {
   const open = view.open === k.kid;
   const uses = k.uses.length ? k.uses.join(', ') : k.symmetric ? 'secret' : '—';
   return h(`tr${open ? '.open' : ''}`, { title: descrTitle(k) },
@@ -199,7 +214,7 @@ function row(k, view, paintList) {
       h('span.muted.mono.sub', {}, `kid ${k.kid}`)),
     h('td.mono', {}, k.algorithm, h('br'), h('span.muted', { style: 'font-size: 12px;' }, uses)),
     h('td', {}, formatDate(k.created)),
-    h(`td.${k.sealed ? 'safe' : 'risk'}`, {}, k.sealed ? 'Sealed' : 'Public only'),
+    h(`td.${k.sealed ? 'safe' : 'risk'}`, {}, k.sealed ? 'Sealed' : 'Public only', session.fw14 ? limitTags(k) : null),
     h('td.actions', {},
       h('button.button.small.plain', { type: 'button', onclick: () => { open ? view.closeKey() : view.openKey(k.kid); paintList(); } }, open ? 'Less' : 'More')));
 }
@@ -241,26 +256,105 @@ export function sortKeys(keys, by = 'label', dir = 'asc') {
 
 // -- create and import ----------------------------------------------------------------
 
-function createForm(view) {
+function createForm(session, view) {
   const label = h('input', { type: 'text', maxlength: LABEL_CHARS, required: true });
-  const descr = h('input', { type: 'text', maxlength: DESCR_BYTES });
-  const uses = usesField('CURVE25519');
-  const type = select(CREATE_TYPES, 'CURVE25519', { onchange: () => uses.set(type.value) });
+  const descr = h('input', { type: 'text', maxlength: descrMax });
+  const protection = session.fw14 ? protectionBlock(session) : null;
+  const uses = usesField('CURVE25519', { onchange: () => protection?.fit(type.value, uses.value()) });
+  const type = select(CREATE_TYPES, 'CURVE25519', { onchange: () => { uses.set(type.value); protection?.fit(type.value, uses.value()); } });
+  protection?.fit(type.value, uses.value());
 
   const submit = (e) => {
     e.preventDefault();
-    view.create({ label: label.value.trim(), type: type.value, mode: uses.value(), descr: toB64Text(descr.value.trim()) });
+    const problem = protection?.problem();
+    if (problem) { view.error = problem; view.notice = null; render(say, h('p.error', { role: 'alert' }, problem)); return; }
+    view.create({ label: label.value.trim(), type: type.value, mode: uses.value(), descr: toB64Text(descr.value.trim()), ...(protection?.value() ?? {}) });
   };
+  const say = h('div');
+  // Label and description take the room, type and use what is left (owner, 2026-12-25)
   return formCard(view, 'Create key pair', 'Generated inside the module',
     'The module makes the pair and keeps the private half. Nothing you do here, and nothing an app does later, can get that half out.',
     [field('Label', label, null, { counter: labelCount }), field('Type', type),
-     field('Description', descr, 'Stored as bytes: what you type is encoded as UTF-8.', { counter: textCount }), uses.box],
-    view.busy === 'create' ? 'Generating…' : 'Create key pair', submit);
+     field('Description', descr, 'Stored as bytes: what you type is encoded as UTF-8.', { counter: textCount }), uses.box,
+     protection ? h('div', { style: 'grid-column: 1 / -1;' }, protection.box, say) : null],
+    view.busy === 'create' ? 'Generating…' : 'Create key pair', submit, { wide: true });
+}
+
+/**
+ * Firmware 1.4: what a new key is held to for good (DEV-489 / DEV-548) - a
+ * phone's approval for each signature, the days it may be used, a description
+ * nobody can change. Approval is offered only for a key that just signs; with
+ * one phone it needs a tick, since the list can never change (owner, 2026-12-25).
+ */
+function protectionBlock(session) {
+  const phones = session.pairedPhones().filter((p) => p.kid);
+  const picked = new Set(phones.map((p) => p.kid));
+  const approval = h('input', { type: 'checkbox', onchange: () => paint() });
+  const lone = h('input', { type: 'checkbox' });
+  const ro = h('input', { type: 'checkbox' });
+  const from = h('input', { type: 'date' });
+  const until = h('input', { type: 'date' });
+  const list = h('div.stack-s', { style: 'margin-left: 32px;' });
+  const approvalRow = h('label.choice-row', {}, approval, h('span', {}, 'Signing needs a phone’s approval',
+    h('small', {}, phones.length
+      ? 'The password alone will not sign. Each signature is approved on one of the phones below, for one document.'
+      : 'Pair a phone first: the key signs only with the approval of one on its list.')));
+  const roRow = h('label.choice-row', {}, ro, h('span', {}, 'Description cannot be changed', h('small')));
+  let fits = false;
+
+  function paint() {
+    approvalRow.hidden = !fits;
+    approval.disabled = !phones.length || null;
+    const on = fits && approval.checked;
+    render(list, ...(on ? [
+      ...phones.map((p) => h('label.choice-row', {},
+        h('input', { type: 'checkbox', checked: picked.has(p.kid) || null, onchange: (e) => { if (e.target.checked) picked.add(p.kid); else picked.delete(p.kid); paint(); } }),
+        h('span', {}, p.label || 'a phone', h('small', {}, [p.created ? `paired ${formatDate(p.created)}` : null, p.atBroker === false ? 'the broker does not route to it' : null].filter(Boolean).join(' · '))))),
+      picked.size === 1
+        ? h('label.choice-row', {}, lone, h('span', {}, 'I understand: one phone only',
+            h('small.risk', {}, `If ${phones.find((p) => picked.has(p.kid))?.label || 'it'} is unpaired or lost, this key never signs again. The list cannot be changed.`)))
+        : h('p.hint', { style: 'font-size: 13px; color: var(--muted); margin: 0;' }, 'The list cannot be changed later. If none of these phones stays paired, the key never signs again.'),
+    ] : []));
+    ro.checked = on || ro.checked;
+    ro.disabled = on || null;
+    roRow.querySelector('small').textContent = on ? 'Always on when signing needs a phone’s approval. The label can still change.' : 'The label can still change.';
+  }
+
+  const day = (input, next = 0) => {
+    if (!input.value) return null;
+    const [y, m, d] = input.value.split('-').map(Number);
+    return Math.floor(new Date(y, m - 1, d + next).getTime() / 1000);   // midnight here: until a day = from the next one
+  };
+  const box = h('div.stack-s', { style: 'margin: 6px 0 4px; padding-top: 18px; border-top: 1px solid var(--rule);' },
+    h('h2', {}, 'Protection'),
+    h('p.soft.measure', {}, 'Fixed when the key is made. Nothing here can be changed afterwards, by you or by an app.'),
+    approvalRow, list,
+    h('div.form-grid', {},
+      field('Usable from', from, 'Optional. Before this day the key does nothing.'),
+      field('Usable until', until, 'Optional. After it the key still verifies and decrypts; it no longer signs or encrypts.')),
+    roRow);
+  paint();
+  return {
+    box,
+    fit(type, mode) { fits = signsOnly(type, mode); paint(); },
+    value() {
+      const approvers = fits && approval.checked ? phones.filter((p) => picked.has(p.kid)).map((p) => p.kid) : null;
+      return { approvers, nbf: day(from), exp: day(until, 1), descrLocked: ro.checked };
+    },
+    problem() {
+      const v = this.value();
+      if (v.approvers && !v.approvers.length) return 'Choose at least one phone to approve its signatures.';
+      if (v.approvers?.length === 1 && !lone.checked) return 'One phone only: tick that you understand the key never signs again once it is gone.';
+      if (v.nbf !== null && v.exp !== null && v.exp <= v.nbf) return 'The last day comes after the first.';
+      if (v.exp !== null && v.exp <= Date.now() / 1000) return 'The last day is in the past.';
+      return null;
+    },
+  };
 }
 
 function importForm(view) {
   const label = h('input', { type: 'text', maxlength: LABEL_CHARS, required: true });
-  const descr = h('input.mono', { type: 'text', maxlength: B64_CHARS, placeholder: 'base64, or leave it empty', spellcheck: 'false' });
+  const descr = h('input.mono', { type: 'text', maxlength: b64Chars(), placeholder: 'base64, or leave it empty', spellcheck: 'false' });
   const pubkey = h('textarea', { required: true, placeholder: 'base64 or hex' });
   const uses = usesField('ED25519', { importing: true });
   const type = select(IMPORT_TYPES, 'ED25519', { onchange: () => uses.set(type.value) });
@@ -297,12 +391,12 @@ function importForm(view) {
     view.busy === 'import' ? 'Importing…' : 'Import public key', submit);
 }
 
-function formCard(view, head, eyebrow, lede, fields, action, submit) {
+function formCard(view, head, eyebrow, lede, fields, action, submit, { wide = false } = {}) {
   return h('form.card.lifted', { onsubmit: submit },
     h('div.card-head', {}, h('span', {}, head), h('span.v', {}, eyebrow)),
     h('div.card-body', {},
       h('p.soft.measure', {}, lede),
-      h('div.form-grid', {}, fields),
+      h(wide ? 'div.form-grid.wide-first' : 'div.form-grid', {}, fields),
       h('div.row', {},
         h('button.button', { type: 'submit', disabled: view.busy || null }, action),
         h('button.button.plain', { type: 'button', onclick: () => view.closeForm() }, 'Cancel'))));
@@ -321,11 +415,40 @@ function detailRow(session, key, view) {
         ['Key id', key.kid],
         ['Created', formatDate(key.created)],
         ['Last changed', formatDate(key.updated)],
+        ...(session.fw14 ? limitCells(session, key) : []),
       ])),
       publicKeyBlock(key, detail),
       renameBlock(key, view),
       key.symmetric ? null : shareBlock(session, key, detail, view),
+      session.fw14 && !key.system ? inUseBlock(key, view) : null,
       deleteBlock(key, view))));
+}
+
+/** Firmware 1.4: the state, the days and the phones of a key, three more cells of its grid. */
+function limitCells(session, key) {
+  const st = keyState(key);
+  const state = { disabled: ['Disabled', 'risk'], expired: ['Expired', 'risk'], not_yet: ['Not usable yet', ''], in_use: ['In use', 'safe'] }[st];
+  const days = key.nbf === null && key.exp === null ? 'Always'
+    : `${key.nbf !== null ? formatDate(key.nbf) : 'from the start'} – ${key.exp !== null ? formatDate(key.exp) : 'no end'}`;
+  const cells = [['State', state[0], state[1]], ['Usable', days]];
+  if (key.approvers) {
+    const names = new Map(session.pairedPhones().filter((p) => p.kid).map((p) => [p.kid, p.label || 'a phone']));
+    const listed = key.approvers.map((kid) => names.get(kid) ?? 'a phone no longer paired');
+    cells.push(['Signs only with approval of', listed.join(', '), key.approvers.some((kid) => names.has(kid)) ? '' : 'risk']);
+  }
+  return cells;
+}
+
+/** Firmware 1.4: disable a key without deleting it, and enable it again (DEV-489). */
+function inUseBlock(key, view) {
+  const busy = view.busy === 'enable';
+  return h('div.stack-s', { style: 'border-top: 1px solid var(--rule); padding-top: 18px;' },
+    h('h2', {}, 'In use'),
+    h('p.soft.measure', {}, key.enabled
+      ? 'A disabled key stays in the module and can be enabled again. Nothing can sign, decrypt or exchange with it meanwhile; it can still be listed, renamed and attested.'
+      : 'This key is disabled: the module refuses every use of it. Enable it to use it again.'),
+    h('div.row', {}, h('button.button.small.plain', { type: 'button', disabled: busy || null, onclick: () => view.setEnabled(key.kid, !key.enabled) },
+      busy ? 'Saving…' : key.enabled ? 'Disable this key' : 'Enable this key')));
 }
 
 function publicKeyBlock(key, detail) {
@@ -340,15 +463,17 @@ function renameBlock(key, view) {
   const editing = view.editing === key.kid;
   const saving = view.busy === 'rename';
   const label = h('input', { type: 'text', maxlength: LABEL_CHARS, value: key.label, readonly: !editing || null });
-  const descr = h('input.mono', { type: 'text', maxlength: B64_CHARS, value: key.descrB64, readonly: !editing || null, spellcheck: 'false' });
+  const descr = h('input.mono', { type: 'text', maxlength: b64Chars(), value: key.descrB64, readonly: !editing || key.descrLocked || null, spellcheck: 'false' });
   return h('form.stack-s', { onsubmit: (e) => { e.preventDefault(); if (editing) view.rename(key.kid, label.value.trim(), descr.value); } },
-    h('h2', {}, 'Label and description'),
-    h('p.soft', {}, 'The only parts of a key that can change. The key itself cannot.'),
+    h('h2', {}, key.descrLocked ? 'Label' : 'Label and description'),
+    h('p.soft', {}, key.descrLocked
+      ? 'The description was fixed when the key was made; only the label can change.'
+      : 'The only parts of a key that can change. The key itself cannot.'),
     h('div.form-grid', {},
       field('Label', label, null, { copy: true, counter: editing ? labelCount : null }),
       field('Description (base64)', descr,
         editing ? 'The field exactly as the module has it, so binary survives an edit.' : null,
-        { copy: true, counter: editing ? b64Count : null })),
+        { copy: true, counter: editing && !key.descrLocked ? b64Count : null })),
     h('div.row', {}, editing
       ? [h('button.button.small', { type: 'submit', disabled: saving || null }, saving ? 'Saving…' : 'Save'),
          h('button.button.small.plain', { type: 'button', disabled: saving || null, onclick: () => view.cancelEdit() }, 'Cancel')]

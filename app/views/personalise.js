@@ -36,6 +36,8 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
         allow_bridge: false,     // bridge mode: off until the owner asks for it (it reaches the module from anywhere)
         cc_mode: 4,              // the temperature test off (owner, 2026-12-06); 0 would be CC mode
         policy: ['pubkey_in_search', 'pubkey_in_list'],
+        csr_key: 'p-256',        // firmware 1.4 (DEV-547): the TLS key of a name of the owner's own
+        upgrade: 'allowed',      // firmware 1.4 (DEV-557): firmware updates allowed, as every module before
         origins: [...(session.state.playground ? PLAYGROUND_ORIGINS : DEFAULT_ORIGINS)],   // what the owner keeps on the list; this page and the module's name go in front when it does not let them in
       };
       Object.assign(view, { step: 'form', page: 0, error: null });
@@ -77,6 +79,10 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
     hasDrives() { return !view.epa && !session.state.playground; },
     /** The second name bridge mode gives: only a PPA with a name of the owner's own under ence.do has one, on a firmware that keeps the flag. */
     bridgeName() { return view.mode() === 'ence' && view.hasDrives() && firmwareAtLeast(session.state.version?.fwv, BRIDGE_FIRMWARE) ? bridgeName(view.hostname(), view.predefs) : null; },
+    /** Firmware 1.4: the firmware update policy is offered (a playground module keeps what the playground gives it). */
+    fw14Options() { return session.fw14 && !session.state.playground; },
+    /** Firmware 1.4: the curve of the TLS key, when the module makes one for a name of the owner's own (DEV-547). */
+    tlsKeyChoice() { return view.fw14Options() && !view.epa && ['ence', 'domain'].includes(view.mode()); },
     /** The one record a domain of the owner's own needs in their DNS. */
     dnsRecord() {
       const name = view.form.domain.trim().toLowerCase() || 'hsm.example.com';
@@ -209,6 +215,7 @@ export function createPersonaliseView({ session, paint, probeAgain, config, soft
         dnsd: view.hasDrives() && Boolean(f.dnsd), cc_mode: f.cc_mode ?? 0,
         ...(view.bridgeName() ? { allow_bridge: Boolean(f.allow_bridge) } : {}),
         policy: f.policy ?? [],
+        ...(view.fw14Options() ? { upgrade: f.upgrade ?? 'allowed', csr_key: view.tlsKeyChoice() ? f.csr_key : 'p-256' } : {}),
         origin: view.origin().trim(),
       };
       Object.assign(view, { printed: false, proof: null, crt: { text: '', done: false, error: null } });

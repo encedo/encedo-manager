@@ -66,6 +66,12 @@ export function createKeychainView({ session, paint }) {
       }, 'The key is gone.');
     },
 
+    /** Firmware 1.4: disable a key or enable it again. */
+    setEnabled(kid, enabled) {
+      return keychainOp('enable', () => session.setKeyEnabled(kid, enabled),
+        enabled ? 'Enabled. The key can be used again.' : 'Disabled. The module refuses every use of it until it is enabled.');
+    },
+
     askDelete(kid) { view.confirmDelete = kid; paint(); },
     cancelDelete() { view.confirmDelete = null; paint(); },
 
