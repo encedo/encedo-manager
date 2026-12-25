@@ -47,7 +47,7 @@ const FIRMWARE = 'Encedo nGINE FW v1.3.0';
 const FIRMWARE_14 = 'Encedo nGINE FW v1.4.0';   // createMock({ fw14 }): key limits, 8 phones, an install approved by the broker
 /** What the mock backend announces at check-in, and what the module runs once installed. */
 export const NEW_FIRMWARE = 'v2.5.0+mock';
-export const NEW_MANAGER = '2.1.0+mock';
+export const NEW_MANAGER = '2.9.0+mock';   // newer than the Manager itself, so the mock offers it
 /**
  * DEV-534: the Manager's release site, mocked under /mockpages - latest.json
  * and the webroot.tar of NEW_MANAGER. The trailer carries the real publisher
