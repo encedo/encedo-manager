@@ -1,6 +1,6 @@
 # Manager 2.0 — where it stands
 
-Last updated 2026-12-25, branch `main` at 2.1.0 (the last release is 2.1.0: the firmware 1.4 screens, SDK `sdk_fw_1.4.0`). What the Manager built on hem-sdk-js has,
+Last updated 2026-12-29, branch `main` at 2.1.1 (the last release is 2.1.1: the password saved under the module's name, SDK 3a0a6b9 - 4 KB messages, Ed25519ph / Ed448ph over the prehash, allow_bridge on 1.4 only). What the Manager built on hem-sdk-js has,
 what Manager v1 had that it does not, and the order the rest is planned in.
 The SDK mapping behind it is in [SDK-MAPPING.md](SDK-MAPPING.md); how to run
 and test it is in the [README](../README.md).
