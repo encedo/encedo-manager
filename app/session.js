@@ -992,8 +992,8 @@ export class Session extends EventTarget {
       if (this.fw14 && UPGRADE_POLICIES[fields.upgrade]) policy.push(UPGRADE_POLICIES[fields.upgrade]);
       if (policy.length) cfg.policy = policy;
       if (custom && this.fw14 && fields.csr_key === 'p-384') cfg.csr_key = 'p-384';   // DEV-547: the TLS key of gen_csr
-      // only offered for a name of the owner's own on a PPA; otherwise the init is as it was
-      if (mode === 'ence' && !epa && typeof fields.allow_bridge === 'boolean') cfg.allow_bridge = fields.allow_bridge;
+      // only offered for a name of the owner's own on a PPA, and only from firmware 1.4 (DEV-574); otherwise the init is as it was
+      if (this.fw14 && mode === 'ence' && !epa && typeof fields.allow_bridge === 'boolean') cfg.allow_bridge = fields.allow_bridge;
       const init = await this.hem.initialize({ mnemonic: words }, fields.password, cfg);
       if (!init?.token) throw new HemError('The module accepted nothing', { code: 'init_failed' });
       const result = { words, token: init.token, instanceid: init.instanceid ?? null, hostname, genuine: init.genuine ?? null, csr: init.csr ?? null, tls: null, rebootRequired: !playground && hostname !== this.currentName(), ownDomain: mode === 'domain', config: null };

@@ -1211,7 +1211,7 @@ test('a module out of the box is told by its status, and the words plus the pass
 });
 
 test('a name of the owner\'s own waits for the e-mail click, and the module reboots to answer to it', async () => {
-  const fresh = await freshModule();
+  const fresh = await freshModule({ fw14: true });
   try {
     const s = new Session(fresh.urls);
     await s.waitForDevice({ intervalMs: 10 });
@@ -1236,6 +1236,20 @@ test('a name of the owner\'s own waits for the e-mail click, and the module rebo
     const { reboot, hostname } = await s.finishPersonalisation();
     assert.equal(reboot, true);
     assert.equal(hostname, 'ann-desk.ence.do');
+  } finally {
+    fresh.server.close();
+  }
+});
+
+test('bridge mode goes to the module only from firmware 1.4; 1.3 does not know the flag', async () => {
+  const fresh = await freshModule({ fw14: false });
+  try {
+    const s = new Session(fresh.urls);
+    await s.waitForDevice({ intervalMs: 10 });
+    await s.prepare();
+    const result = await s.personalise({ ...FIELDS, prefix: 'ann-desk', custom: true, allow_bridge: true }, { pollInterval: 10 });
+    assert.equal(result.config.allow_bridge, false, 'the init of a 1.3 module does not carry the flag: the mock keeps what it is sent');
+    assert.equal(result.hostname, 'ann-desk.ence.do');
   } finally {
     fresh.server.close();
   }
