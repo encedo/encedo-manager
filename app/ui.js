@@ -257,6 +257,14 @@ const showPw = (box, show) => {
   e.replaceChildren(svg(show ? EYE_OFF : EYE));
 };
 
+/**
+ * The account a password manager saves the password under: the module's name, hidden. Without
+ * it a browser takes the text field before the password - "Your name" - for the account.
+ */
+export function accountField(name) {
+  return h('input', { type: 'text', name: 'username', autocomplete: 'username', value: name, hidden: true, 'aria-hidden': 'true', tabindex: '-1' });
+}
+
 export function passwordInput(attrs = {}) {
   const input = h('input', { type: 'password', spellcheck: 'false', autocapitalize: 'off', 'data-pw': '', ...attrs });
   const eye = h('button.eye', { type: 'button', 'aria-label': 'Show the password', 'aria-pressed': 'false' }, svg(EYE));

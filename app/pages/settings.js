@@ -4,7 +4,7 @@
 // self-tests, the drives) is at the foot of the page, to read, not to change.
 
 import { POLICIES, parseStorageMode, isOwnDomain } from '../session.js';
-import { h, field, passwordInput, strengthMeter, sameAs } from '../ui.js';
+import { h, field, passwordInput, accountField, strengthMeter, sameAs } from '../ui.js';
 import { HELP, CC_TESTS, ccSummary, labelled, onSum, fold, switchRow, drivesSummary, originEditor, bridgeNote } from './parts.js';
 
 /** DoS guard: 0 off, 1..4 s for the whole header block (http_option_dosprot_mode). */
@@ -101,6 +101,7 @@ function password(session, view) {
   return fold(view.open, 'password', 'Password', null, h('span.sum', {}, 'PBKDF2-SHA256 · 600 000 rounds'),
     saving(view, 'password', () => view.changePassword(), [
       h('p.soft', { style: 'font-size: 14px;' }, 'The password never leaves this page. Changing it ends this session: sign in again with the new one. The 24 words are not touched.'),
+      accountField(session.moduleName()),   // a browser updates the password it saved under this name
       current ? field('Current password', current) : null,
       h('div.field', {}, h('label', { for: a.id }, labelled('New password', 'password')), next, strengthMeter(a)),
       h('div.field', {}, h('label', { for: b.id }, 'New password again'), again, sameAs(a, b)),

@@ -87,13 +87,20 @@ if (!(await waitFor(`[...document.querySelectorAll('button')].some(b => b.textCo
 await shot('smoke-signin.png');
 
 // 2. wrong password is refused
-await evaluate(`document.querySelector('#password').value = 'nope'; document.querySelector('form').requestSubmit(); true`);
+// the form typed into stays on the page while the module is asked and after a refusal: a browser
+// takes a form that leaves after the request for a sign-in and offers to save the password
+if ((await evaluate(`document.querySelector('input[autocomplete=username]')?.value`)) !== 'my.ence.do') await fail('the account a password is saved under is not the module\'s name');
+await evaluate(`window.__signInForm = document.querySelector('form'); new MutationObserver(() => { if (!window.__signInForm.isConnected) window.__formLeft = true; }).observe(document.body, { childList: true, subtree: true }); document.querySelector('#password').value = 'nope'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`document.body.textContent.includes('The password is not correct.')`))) await fail('wrong password was not refused');
+if (!(await evaluate(`document.querySelector('form') === window.__signInForm && !window.__formLeft`))) await fail('the sign-in form was drawn anew: a browser would offer to save the wrong password');
+if ((await evaluate(`document.querySelector('#password').value`)) !== '') await fail('a refused password stays in the field');
+await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'OK')?.click(); true`);
 
 // 3. right password signs in and the overview renders
 if (!(await evaluate(`document.querySelector('#remember').checked`))) await fail('the password tick should start ticked');
 await evaluate(`document.querySelector('#password').value = 'demo'; document.querySelector('form').requestSubmit(); true`);
 if (!(await waitFor(`document.querySelector('h1')?.textContent === 'The module is sealed and reachable.'`))) await fail('overview did not render after sign-in');
+if ((await evaluate(`location.hash`)) !== '#/') await fail('the address did not move on after the sign-in');
 if (!(await waitFor(`document.body.textContent.includes('· update available')`))) await fail('update flag missing on overview');
 await shot('smoke-overview.png');
 

@@ -1395,6 +1395,19 @@ const ownModule = async (opts = {}) => {
   return { server, urls: { hem: `${b}/mock`, broker: `${b}/mockbroker` }, base: b };
 };
 
+test('the module\'s name is the account a password is saved under: the status says it before the sign-in', async () => {
+  const own = await ownModule();
+  try {
+    const s = new Session(own.urls);
+    assert.equal(s.moduleName(), '127.0.0.1', 'nothing read yet: the address it is reached at');
+    await s.waitForDevice({ intervalMs: 10 });
+    await s.prepare();
+    assert.equal(s.moduleName(), 'my.ence.do', 'the name the status gives, before any sign-in');
+  } finally {
+    own.server.close();
+  }
+});
+
 test('a version string is read down to its number', () => {
   assert.equal(versionNumber('Encedo nGINE FW v1.2.2'), '1.2.2');
   assert.equal(versionNumber('v2.5.0+mock'), '2.5.0+mock');

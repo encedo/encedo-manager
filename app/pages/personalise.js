@@ -2,7 +2,7 @@
 // took it through — who it belongs to, a password, a name under ence.do, how
 // its drives are laid out, what it takes on faith — then the 24 words on paper.
 
-import { h, svg, mark, render, field, copyControl, plainHttpBanner, moduleLabel, passwordInput, strengthMeter, sameAs } from '../ui.js';
+import { h, svg, mark, render, field, copyControl, plainHttpBanner, moduleLabel, passwordInput, accountField, strengthMeter, sameAs } from '../ui.js';
 import { versionLabel, PRODUCT } from '../version.js';
 import { describeError, sectorsToGb, parseStorage, formatBytes, POLICIES, isOwnDomain, isEmail, ipProblem } from '../session.js';
 import { assessPassword } from '../passmeter.js';
@@ -161,7 +161,8 @@ function youStep(session, view, refresh) {
   return h('div.stack', {},
     field('Your name', user),
     field(labelled('E-mail', 'email'), email, pg ? null : 'Optional. Required for a name or domain of your own.'),
-    h('div.field', {}, h('label', { for: a.id || (a.id = 'f-password') }, labelled('Password', 'password')), pw, strengthMeter(a, { onchange: refresh })),
+    // the account a browser saves the new password under is the module's name, not "Your name"
+    h('div.field', {}, accountField(view.hostname()), h('label', { for: a.id || (a.id = 'f-password') }, labelled('Password', 'password')), pw, strengthMeter(a, { onchange: refresh })),
     h('div.field', {}, h('label', { for: b.id || (b.id = 'f-password2') }, 'Password again'), pw2, sameAs(a, b, { onchange: refresh })));
 }
 

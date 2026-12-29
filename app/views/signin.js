@@ -3,19 +3,33 @@
 import { describeError } from '../session.js';
 import { newWords } from '../pages/words.js';
 
+/**
+ * Signed in with the password: Chrome and Edge are told to save it, under the module's name
+ * (owner, 2026-12-29). Safari and Firefox have no such call; they go by the form leaving the
+ * page, and the address moving on (`#/`) tells them it was a sign-in, not a refusal.
+ */
+function offerToSave(name, password) {
+  if (!location.hash) history.replaceState(history.state, '', '#/');
+  if (typeof globalThis.PasswordCredential !== 'function' || !navigator.credentials?.store) return;
+  try { navigator.credentials.store(new globalThis.PasswordCredential({ id: name, password, name })).catch(() => {}); }
+  catch { /* a browser that will not: the sign-in stands all the same */ }
+}
+
 /** `local` is what the form itself remembers; the page reads it straight off. */
 export function createSignInView({ session, paint }) {
   // Ticked when the page is opened: signing in and then being asked again for
   // every operation is not what somebody sitting down at their own module
   // wants. Signing out unticks it — that is the moment the module might be
   // handed on, and the next person should say for themselves.
-  const local = { busy: false, error: null, phone: null, remember: true, lost: null };   // lost: { busy, error } while the 24 words are asked for
+  const local = { busy: false, error: null, phone: null, remember: true, lost: null, kept: null };   // lost: { busy, error } while the 24 words are asked for; kept: the form on screen (pages/signin.js)
   const view = {
       local,
     async signIn(password, remember = false) {
       local.busy = true; local.error = null; local.remember = remember; paint();
-      try { await session.signIn(password, { remember }); }
-      catch (e) { local.error = describeError(e); }
+      try {
+        await session.signIn(password, { remember });
+        offerToSave(session.moduleName(), password);
+      } catch (e) { local.error = describeError(e); }
       local.busy = false; paint();
     },
     async signInWithPhone() {
@@ -47,7 +61,7 @@ export function createSignInView({ session, paint }) {
      * unticked rather than as it was: signing out is where a module changes
      * hands, and the next person says for themselves.
      */
-    reset() { Object.assign(local, { busy: false, error: null, phone: null, remember: false, lost: null }); },
+    reset() { Object.assign(local, { busy: false, error: null, phone: null, remember: false, lost: null, kept: null }); },
     changeAddress() {
       const next = window.prompt('Address of the module', session.urls.hem);
       if (next === null) return;

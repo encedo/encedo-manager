@@ -907,6 +907,15 @@ export class Session extends EventTarget {
    * read off the address this Manager reaches it at, as Manager v1 did; a PPA out of
    * the box is my.ence.do.
    */
+  /**
+   * The name the module answers to, as a password manager files its password: the
+   * account next to the site (owner, 2026-12-29). Every module would otherwise be "user".
+   */
+  moduleName() {
+    const name = this.state.config?.hostname || this.state.status?.hostname || new URL(this.urls.hem).hostname;
+    return String(name).trim().toLowerCase().replace(/\.$/, '');
+  }
+
   currentName() {
     if (this.state.playground || this.state.model === 'epa') return new URL(this.urls.hem).hostname;
     return 'my.ence.do';

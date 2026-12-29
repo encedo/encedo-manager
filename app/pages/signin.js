@@ -1,6 +1,6 @@
 // Sign-in: waiting for the module, the password form, the phone request.
 
-import { h, mark, render, plainHttpBanner, moduleLabel, passwordInput } from '../ui.js';
+import { h, mark, render, append, plainHttpBanner, moduleLabel, passwordInput, accountField } from '../ui.js';
 import { versionLabel, PRODUCT } from '../version.js';
 import { describeError } from '../session.js';
 import { veil } from '../shell.js';
@@ -72,16 +72,36 @@ function buttons(session, view) {
       : null);
 }
 
-function form(session, view) {
-  const { state } = session;
-  const local = view.local;   // { busy, error, phone: { pending, cancel, secondsLeft } }
-  const pwBox = passwordInput({ id: 'password', autocomplete: 'current-password', required: true, disabled: local.busy || null });
+/**
+ * The form, the account and the password field are made once and kept while the sign-in is on
+ * screen; only what is around them is drawn again (owner, 2026-12-29). A browser offers to save
+ * a password when the form it was typed into leaves the page after the request: drawn anew at
+ * every repaint, it left at once, and a wrong password was offered for saving as well.
+ */
+function keptForm(view) {
+  const local = view.local;
+  const pwBox = passwordInput({ id: 'password', autocomplete: 'current-password', required: true });
   const pw = pwBox.querySelector('input');
-
   // v1 asked for the password at every operation and offered to stop asking;
   // this is the same offer, made once, before any of them.
-  const keep = h('input', { id: 'remember', type: 'checkbox', checked: local.remember || null, onchange: (e) => { local.remember = e.target.checked; } });
-  const submit = (ev) => { ev.preventDefault(); view.signIn(pw.value, keep.checked); };
+  const keep = h('input', { id: 'remember', type: 'checkbox', onchange: (e) => { local.remember = e.target.checked; } });
+  const account = accountField('');
+  const submit = async (ev) => {
+    ev.preventDefault();
+    await view.signIn(pw.value, keep.checked);
+    if (local.error) pw.value = '';   // refused: the form stays, empty, for another go
+  };
+  return { form: h('form.card.lifted', { onsubmit: submit }), account, pwBox, pw, keep };
+}
+
+function form(session, view) {
+  const { state } = session;
+  const local = view.local;   // { busy, error, phone: { pending, cancel, secondsLeft }, kept }
+  const kept = local.kept ??= keptForm(view);
+  const { account, pwBox, pw, keep } = kept;
+  account.value = session.moduleName();
+  pw.disabled = Boolean(local.busy);
+  keep.checked = Boolean(local.remember);
 
   const phoneRow = local.phone
     ? h('div.row', {},
@@ -89,7 +109,8 @@ function form(session, view) {
         h('span.mono.muted', { style: 'font-size: 12px;' }, 'Confirm on your phone'))
     : buttons(session, view);
 
-  return [h('form.card.lifted', { onsubmit: submit },
+  kept.form.replaceChildren();
+  append(kept.form, [
     head(session.urls.hem.replace(/^https?:\/\//, ''), moduleLabel(state)),
     h('div.card-body', {},
       h('div.stack-s', {},
@@ -100,12 +121,13 @@ function form(session, view) {
           : 'Your password never leaves this browser. It derives a key here; the module only sees a signed challenge.')),
       local.phone ? null : h('div.stack-s', {},
         h('div.field', {},
-          h('input', { type: 'text', name: 'username', autocomplete: 'username', value: 'user', hidden: true, 'aria-hidden': 'true', tabindex: '-1' }),
+          account,
           h('label', { for: 'password' }, 'Password'), pwBox),
         h('div.tick-row', {},
           h('label.tick', { for: 'remember' }, keep, h('span', {}, 'Remember the password for this session')),
           h('button.linkish', { type: 'button', onclick: () => view.lostPassword() }, 'Lost password?'))),
-      phoneRow)),
+      phoneRow)]);
+  return [kept.form,
     // modals sit outside the form: the lost-password one is a form of its own
     local.error ? errorModal(local.error, () => view.dismissError()) : null,
     local.lost ? lostModal(view) : null];
