@@ -10,6 +10,7 @@
     "smoke": "node dev/smoke.mjs",
     "build": "node build.mjs",
     "smoke:dist": "MANAGER_PATH=/dist/ node dev/smoke.mjs",
+    "smoke:launch": "node dev/launch-smoke.mjs",
     "pack": "node pack.mjs"
   }
 }

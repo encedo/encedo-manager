@@ -1,282 +1,263 @@
-<!DOCTYPE html> 
+<!doctype html>
 <html lang="en">
-	<head>
-		<meta charset="utf-8">
-		<title>Encedo PPA</title>
-		<style>
-			html,body,div,span,img,fieldset,form,label{margin:0;padding:0;border:0;font-size:100%;vertical-align:top;outline:0}body{line-height:1}*, *:after, *:before { -webkit-box-sizing: border-box; box-sizing: border-box; -moz-box-sizing: border-box; }
-			*, *:after, *:before { -webkit-box-sizing: border-box; box-sizing: border-box; -moz-box-sizing: border-box; }
-			::-webkit-scrollbar { width: 5px; background: rgba(1,1,1,0.1); margin: 0px 0px 0px -6px; padding: 0px 2px; }
-			::-webkit-scrollbar-track { padding: 4px; }
-			::-webkit-scrollbar-thumb { background: #6E358C; }
-			::-webkit-scrollbar-thumb:window-inactive { background: rgba(1,1,1,0.1); }
-			html { font-family: 'Inter', sans-serif; font-size: 16px; min-height: 100vh; }
-			body { min-height: 100vh; background: linear-gradient(#eee, #fff); display: flex; align-items: center; justify-content: center; font-family: 'Inter', sans-serif; font-size: 16px; overflow-x: hidden; padding: 30px; }
-			form { max-width: 1000px; bacground: #fff; text-align: center; }
-			form label { display: block; padding: 0px; margin-bottom: 20px; }
-			form label span { display: block; font-size: 28px; padding: 20px; }
-			form fieldset { border: 0px solid #ccc; padding: 40px 50px 50px 50px; border-radius: 9px; font-weight: bold; margin: 20px; min-width: 510px; }
-			form fieldset { border-radius: 30px !important; box-shadow: -10px -1px 82px 43px rgb(0 0 0 / 11%); -webkit-box-shadow: -10px -1px 82px 43px rgb(0 0 0 / 11%); -moz-box-shadow: -10px -1px 82px 43px rgba(0,0,0,0.11); }
-			form input { display: block; padding: 20px 30px; border: 1px solid #ccc; border-radius: 25px; margin-top: 3px; width: 100%; font-family: 'Inter', sans-serif; min-width: 200px; text-align: center; font-size: 16px; }
-			form .buttonCTA { display: none; background: linear-gradient(-45deg, #6E358C, #2A225E, #6E358C); background-position: 0% 0%; background-size: 400% 400%; color: #fff; font-weight: bold; padding: 15px 35px; max-width: 100%; text-align: center; border: 0; outline: 0;  letter-spacing: +1px; border-radius: 25px; text-decoration: none; cursor: pointer; transition-duration: 0.7s; box-shadow: -10px -1px 82px 43px rgba(0,0,0,0.08); -webkit-box-shadow: -10px -1px 82px 43px rgba(0,0,0,0.08); -moz-box-shadow: -10px -1px 82px 43px rgba(0,0,0,0.08); animation: gradient 3s ease infinite !important; line-height: 1.6; font-size: 20px; font-weight: bold; min-width: 100px; }
-		</style>
-	</head>
-	<body itemscope="" itemtype="http://schema.org/WebPage">
-		<div classs="wrapper">
-			<form>
-				<img src="https://encedo.com/a/logo_mid.png" width="150" alt="Encedo">
-				<br><br>
-				<fieldset >
-					<label>
-						<span id="resultLabel">Waiting for Encedo HSM...</span>
-					</label>
-					<input type="button" name="submit" value="Enter" class="buttonCTA" id="submitButton">
-				</fieldset>
-			</form>
-		</div>
-		<script>
-		      
-      async function fetchWithTimeout(resource, options = {}) {
-        const { timeout = 3000 } = options;        
-        const controller = new AbortController();
-        const id = setTimeout(() => controller.abort(), timeout);
-        const response = await fetch(resource, {...options, signal: controller.signal});
-        clearTimeout(id);
-        return response;
-      }
-		
-      async function fetchJSON(request) {
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Encedo HEM · getting ready</title>
+  <meta name="robots" content="none">
+  <meta name="theme-color" content="#F1F4F3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0A0E0E" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./app/style.css">
+  <style>
+    .launch-steps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+    .launch-steps li { display: grid; grid-template-columns: 22px 1fr; gap: 12px; align-items: baseline; }
+    .launch-steps .m { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+    .launch-steps li.ok .m { color: var(--sealed); }
+    .launch-steps li.bad .m { color: var(--exposed); }
+    .launch-steps li.run .m { color: var(--ink); animation: splash-pulse 1.6s ease-in-out infinite; }
+    .launch-steps b { color: var(--ink); font-weight: 600; }
+    .launch-steps span { color: var(--ink-soft); }
+  </style>
+</head>
+<body>
+  <!--
+    The page the firmware's start.html on disk 0 points at: http://<name>/launch.html. It runs over
+    plain http, so it works when the module's HTTPS does not - a module that lay in its box until its
+    certificate ran out, or one whose certificate Encedo renewed while it was away. It checks in,
+    tries HTTPS, mends it where the module lets it, and hands over to the Manager over https.
+
+    Mending (owner, 2027-01-02): a module out of the box gets a new my.ence.do certificate from
+    Encedo's domain/register/my and restarts into it; a personalised one takes the one the check-in
+    brings (newcrt) at its next start, so it is unplugged and plugged in again. Encedo is asked with
+    the module's proof alone ({ genuine }), as the Manager asks before a wipe: the old page also sent
+    the csr and key a DIAG build shows, and Encedo refused that (400) - the page went round for ever.
+  -->
+  <main class="app centered">
+    <div class="signin">
+      <div class="brand">
+        <svg viewBox="0 0 64 64" width="40" height="40" role="img" aria-label="Encedo HEM">
+          <rect width="64" height="64" rx="13" fill="#0F5F4B"></rect>
+          <rect x="16" y="16" width="32" height="32" rx="7" fill="none" stroke="#AFD2C5" stroke-width="4"></rect>
+          <circle cx="32" cy="32" r="6" fill="#F2F8F5"></circle>
+        </svg>
+        <div class="masthead"><span><b>Encedo HEM</b>  getting ready</span></div>
+      </div>
+      <div class="card lifted">
+        <div class="card-head"><span id="host"></span><span class="v">over http</span></div>
+        <div class="card-body">
+          <div class="stack-s" aria-live="polite">
+            <p class="eyebrow" id="eyebrow">Starting</p>
+            <h1 id="title">Getting the module ready.</h1>
+            <p class="soft" id="lede">This page checks the module in with Encedo and makes sure its HTTPS works, then opens the Manager.</p>
+          </div>
+          <ol class="launch-steps" id="steps"></ol>
+          <div class="row" id="actions" hidden></div>
+        </div>
+      </div>
+      <p class="note" id="note"></p>
+    </div>
+  </main>
+  <script>
+    'use strict';
+    (() => {
+      // Served by the module, the module is the page's own origin. A page opened from localhost (the
+      // Manager's dev server and its simulation) may be pointed elsewhere; a module's own never is.
+      const DEV = ['localhost', '127.0.0.1'].includes(location.hostname);
+      const q = new URLSearchParams(location.search);
+      const pick = (name, fallback) => ((DEV && q.get(name)) || fallback).replace(/\/$/, '');
+      const HEM = pick('hem', location.origin);
+      const BROKER = pick('broker', 'https://api.encedo.com');
+      const HOST = new URL(HEM).hostname;
+      const TLS = pick('tls', `https://${HOST}`);
+      const GO = DEV && q.get('go') ? q.get('go') : `${TLS}/${location.hash}`;
+      const STAY = DEV && q.has('stay');   // the simulation reads the end state instead of leaving
+
+      const $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      $('host').textContent = HOST;
+
+      // ---- requests: every answer is { status, data }; no answer at all is status 0
+      async function call(url, { method = 'GET', body, timeout = 8000 } = {}) {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), timeout);
         try {
-          const response = await fetchWithTimeout(request);
-          const contentType = response.headers.get("content-type");
-          if (!contentType || !contentType.includes("application/json")) {
-            throw new TypeError("Oops, we haven't got JSON!");
+          const res = await fetch(url, { method, cache: 'no-store', signal: ctl.signal,
+            ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+          const text = await res.text();
+          let data = null;
+          try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+          return { status: res.status, data };
+        } catch {
+          return { status: 0, data: null };   // away, refused, or slower than the timeout
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      const module = (path, opts) => call(HEM + path, opts);
+
+      /** HTTPS works when the browser opens it: an opaque answer is enough, a certificate it refuses is an error. */
+      async function httpsWorks() {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 6000);
+        try { await fetch(`${TLS}/api/system/version`, { mode: 'no-cors', cache: 'no-store', signal: ctl.signal }); return true; }
+        catch { return false; }
+        finally { clearTimeout(timer); }
+      }
+
+      // ---- what the page shows
+      const LABELS = { module: 'Module', checkin: 'Check-in', https: 'HTTPS', cert: 'Certificate', restart: 'Restart', again: 'HTTPS' };   // again: tried once more after the restart
+      const SIGNS = { run: '…', ok: '✓', bad: '×' };
+      const rows = {};
+      function mark(id, state, text) {
+        let li = rows[id];
+        if (!li) {
+          li = rows[id] = document.createElement('li');
+          li.innerHTML = '<span class="m"></span><div><b></b> <span></span></div>';
+          li.querySelector('b').textContent = LABELS[id];
+          $('steps').append(li);
+        }
+        li.className = state;
+        li.dataset.step = id;
+        li.querySelector('.m').textContent = SIGNS[state];
+        li.querySelector('div > span').textContent = text;
+      }
+      function say(eyebrow, title, lede) {
+        $('eyebrow').textContent = eyebrow;
+        $('title').textContent = title;
+        $('lede').textContent = lede;
+      }
+      function actions(...items) {
+        const box = $('actions');
+        box.replaceChildren(...items.map(([label, href, plain]) => {
+          const a = document.createElement('a');
+          a.className = plain ? 'button plain' : 'button';
+          a.href = href;
+          a.textContent = label;
+          return a;
+        }));
+        box.hidden = items.length === 0;
+      }
+
+      function done() {
+        document.body.dataset.state = 'done';
+        say('Ready', 'The module is ready.', 'Its HTTPS works. The Manager opens over https.');
+        actions(['Open the Manager', GO]);
+        if (!STAY) setTimeout(() => location.replace(GO), 1500);
+      }
+      function fail(title, lede, { overHttp = false } = {}) {
+        document.body.dataset.state = 'failed';
+        say('Stopped', title, lede);
+        actions(['Try again', location.href], ...(overHttp ? [['Open the Manager over http', `${HEM}/`, true]] : []));
+      }
+
+      // ---- the steps
+      async function findModule() {
+        mark('module', 'run', `Looking for it at ${HOST}.`);
+        const started = Date.now();
+        for (;;) {
+          const { status, data } = await module('/api/system/status', { timeout: 4000 });
+          if (status === 200 && typeof data?.uptime === 'number') return data;
+          const s = (Date.now() - started) / 1000;
+          if (s > 120) return null;
+          if (s > 20) mark('module', 'run', 'No answer yet. Unplug the module and plug it in again.');
+          await sleep(2000);
+        }
+      }
+
+      /** The module's check-in, through this page: the clock, and a certificate Encedo renewed (newcrt). */
+      async function checkIn() {
+        mark('checkin', 'run', 'Asking Encedo.');
+        const ask = await module('/api/system/checkin');
+        if (!ask.data?.check) { mark('checkin', 'bad', 'The module gave nothing to check in with.'); return null; }
+        const answer = await call(`${BROKER}/checkin`, { method: 'POST', body: ask.data, timeout: 15000 });
+        if (!answer.data?.checked) { mark('checkin', 'bad', answer.status ? `Encedo refused it (${answer.status}).` : 'Encedo did not answer.'); return null; }
+        const back = await module('/api/system/checkin', { method: 'POST', body: answer.data, timeout: 15000 });
+        if (back.status !== 200 || !back.data) { mark('checkin', 'bad', 'The module did not take Encedo’s answer.'); return null; }
+        mark('checkin', 'ok', back.data.newcrt === 'OK' ? 'Done. Encedo sent a new certificate.' : 'Done.');
+        return back.data;
+      }
+
+      /** A module out of the box: a new my.ence.do certificate from Encedo, written to the module. */
+      async function newCertificate() {
+        mark('cert', 'run', 'Asking Encedo for a new one.');
+        const att = await module('/api/system/config/attestation', { timeout: 15000 });
+        if (!att.data?.genuine) { mark('cert', 'bad', 'The module gave no proof that it is genuine.'); return false; }
+        const tls = await call(`${BROKER}/domain/register/my`, { method: 'POST', body: { genuine: att.data.genuine }, timeout: 20000 });
+        if (!(tls.data?.emp && tls.data.key && tls.data.crt)) { mark('cert', 'bad', tls.status ? `Encedo refused it (${tls.status}).` : 'Encedo did not answer.'); return false; }
+        mark('cert', 'run', 'Writing it to the module.');
+        const put = await module('/api/system/config', { method: 'POST', body: { tls: tls.data }, timeout: 20000 });
+        if (put.status !== 200) { mark('cert', 'bad', put.status ? `The module refused it (${put.status}).` : 'The module did not answer.'); return false; }
+        mark('cert', 'ok', 'In place. The module takes it at its next start.');
+        return true;
+      }
+
+      /** Back from a restart: the module answers with an uptime shorter than the time it has been on. */
+      async function backAgain(onFor, maxMs) {
+        const started = Date.now();
+        await sleep(3000);
+        while (Date.now() - started < maxMs) {
+          const { status, data } = await module('/api/system/status', { timeout: 3000 });
+          if (status === 200 && typeof data?.uptime === 'number' && data.uptime + 5 < onFor()) return true;
+          await sleep(2000);
+        }
+        return false;
+      }
+
+      /** Its HTTPS server starts a moment after the module answers over http. */
+      async function httpsAfterStart() {
+        for (let i = 0; i < 8; i++) { if (await httpsWorks()) return true; await sleep(2500); }
+        return false;
+      }
+
+      async function run() {
+        const status = await findModule();
+        if (!status) {
+          mark('module', 'bad', `No answer from ${HOST}.`);
+          return fail('The module did not answer.', 'Check that it is plugged in, then try again.');
+        }
+        const seenAt = Date.now();
+        const onFor = () => status.uptime + (Date.now() - seenAt) / 1000;
+        const version = (await module('/api/system/version')).data ?? {};
+        const fw = String(version.fwv ?? '').replace(/^.*FW v/, '');
+        $('note').textContent = [HOST, version.hwv, fw && `firmware ${fw}`].filter(Boolean).join(' · ');
+        const fresh = status.inited === false;
+        mark('module', 'ok', fresh ? 'Found. Not personalised yet.' : 'Found.');
+
+        const checked = await checkIn();
+        mark('https', 'run', 'Trying it.');
+        if (await httpsWorks()) { mark('https', 'ok', 'Works.'); return done(); }
+        mark('https', 'bad', 'The browser does not accept its certificate.');
+
+        if (fresh) {
+          say('Mending', 'A new certificate for the module.', 'The one it left the factory with has run out. Encedo issues a new one, and the module restarts with it.');
+          if (!(await newCertificate())) {
+            return fail('HTTPS could not be mended.', checked ? 'Encedo gave no certificate. Try again in a minute.' : 'Encedo did not answer: check the internet connection, then try again.');
           }
-          if (response.headers.get("content-length") == 0) return [];  //empty response
-          const jsonData = await response.json();
-          //console.log("GET Success:", jsonData);
-          return jsonData;
-        } catch (error) {
-          //console.log("GET Error: why? " + error.name);
-          if (error.name === 'AbortError') return "Timeout";
-          if (error.name === 'TypeError') return "NetworkError";
-          return error.name;
-        }
-      }
-      
-      async function postJSON(request, data) {
-        try {
-          const response = await fetchWithTimeout(request, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify(data),
-          });
-          if (response.headers.get("content-length") == 0) return [];  //empty response
-          const jsonData = await response.json();
-          //console.log("POST Success:", jsonData);
-          return jsonData;          
-        } catch (error) {
-          //console.log("POST Error: why? " + error.name);
-          if (error.name === 'AbortError') return "Timeout";
-          if (error.name === 'TypeError') return "NetworkError";
-          return error.name;
-        }
-      }
-  
-
-      function sync() {
-        window.syncing = true;
-        fetchJSON(protDev + urlDev + '/api/system/status').then((status) => {
-          if (status.uptime != undefined) {
-            window.encedo_status = status;
-            fetchJSON(protDev + urlDev + '/api/system/checkin').then((check) => {
-              if (check.check != undefined) {
-                postJSON('https://api.encedo.com/checkin', check).then((checked) => { 
-                  if (checked.checked != undefined) {
-                    postJSON(protDev + urlDev + '/api/system/checkin', checked).then((status) => {
-                      if (status.status != undefined) {
-                        window.encedo_checkin = status;
-                        window.synced = true;
-                      } else window.syncing = false;  
-                    });
-                  } else window.syncing = false;            
-                });
-              } else window.syncing = false;              
-            });
-          } else window.syncing = false;
-        });
-      }
-
-      function refreshTLS() {
-        window.checking = true;
-        fetchJSON(protDev + urlDev + '/api/system/status').then((status) => {
-          if (status.uptime != undefined) {
-            window.encedo_status = status;
-            //if (status.https === true) {
-            if ((status.https === true) || ( typeof status.https === 'undefined') ) {
-              console.log("HTTPS is available. Is running?"); 
-              fetchJSON('https://' + urlDev + '/api/system/status').then((status) => {
-                if (status === "NetworkError") {
-                  console.log("HTTPS connection failed!");  
-                  if (window.encedo_status.inited === false) {
-                    //not inited, download TLS
-                    fetchJSON(protDev + urlDev + '/api/system/config/attestation').then((ret) => {
-                      if (ret.genuine != undefined) {
-                        console.log("Refresh TLS certificate.");
-                        delete ret['crt'];                  
-                        postJSON('https://api.encedo.com/domain/register/my', ret).then((crt) => {
-                          if (crt.crt != undefined) { 
-                            postJSON(protDev + urlDev + '/api/system/config', {"tls": crt}).then((status) => {
-                              if (status != undefined) {
-                                window.encedo_config = status;
-                                console.log('x509 installed, reboot');
-                                fetchJSON(protDev + urlDev + '/api/system/reboot').then((status) => {
-                                  window.rebooted = true;
-                                });          
-                              } else window.checking = false;             
-                            });                  
-                          } else window.checking = false;
-                        });
-                      } else window.checking = false;
-                    });                          
-                  } else {
-                    //inited device, https not working
-                    if (window.encedo_checkin.newcrt != undefined) {
-                      // new cert installed automaticly, power-cycle
-                      window.powercycle = 'Remove and plug-in Encedo again';
-                    } else {
-                      //ups -wtf?
-                      window.powercycle = 'Upss, this is odd!';
-                    }
-                  }                  
-                } else {
-                  console.log("HTTPS connection OK.");
-                  window.checked = true;
-                }
-              });
-            } else {
-              //https server not running!
-              console.log("no https service"); 
-              if (window.encedo_status.inited === false) {
-                console.log("not initied"); 
-                //install TLS
-                fetchJSON(protDev + urlDev + '/api/system/config/attestation').then((ret) => {
-                  if (ret.genuine != undefined) {
-                    console.log("Download TLS certificate.");
-                    delete ret['csr'];
-                    delete ret['key'];
-                    postJSON('https://api.encedo.com/domain/register/my', ret).then((crt) => {
-                      if (crt.crt != undefined) { 
-                        postJSON(protDev + urlDev + '/api/system/config', {"tls": crt}).then((status) => {
-                          if (status != undefined) {
-                            window.encedo_config = status;
-                            console.log('x509 installed, reboot');
-                            fetchJSON(protDev + urlDev + '/api/system/reboot').then((status) => {
-                              window.rebooted = true;
-                            });          
-                          } else window.checking = false;             
-                        });                  
-                      } else window.checking = false;
-                    });
-                  } else window.checking = false;
-                });                                           
-              } else {
-                //inited device but https not working
-                if (window.encedo_checkin.newcrt != undefined) {
-                  // new cert installed automaticly, power-cycle
-                  window.powercycle = 'Remove and plug-in Encedo again';
-                } else {
-                  //ups -wtf?
-                  window.powercycle = 'Upss, this is odd!';
-                }
-              }
-              
-            }
-          } else window.checking = false;
-        });
-      }
-                  
-			document.getElementById('submitButton').onclick = function(urlDev, stat){
-        console.log("Reloading...");
-        window.location.reload();
-			};
-
-      function timeout() {
-        ticks++;
-        rerun = true;
-       
-        if (window.syncing) {
-          if (window.synced == true) {
-            if (window.checking != true) {
-               document.getElementById("resultLabel").innerHTML = 'Checking...';
-               refreshTLS();
-            } else {
-              if (window.checked == true) {
-                document.getElementById("resultLabel").innerHTML = 'All good :)';
-                rerun = false;
-                window.location.href = final_href;
-              } else
-              if (window.rebooted == true) {
-                document.getElementById("resultLabel").innerHTML = 'Refreshing certificate...';
-                rerun = false;
-                setTimeout( function() { 
-                  window.rebooted = false;
-                  window.checked = false;
-                  window.checking = false;
-                  window.synced = false;
-                  window.syncing = false;
-                  ticks = 0;
-                  document.getElementById("resultLabel").innerHTML = 'Waiting for Encedo HSM...';
-                  timeout();
-                }, 8000);                
-              } else 
-              if (window.powercycle != undefined) {
-                document.getElementById("resultLabel").innerHTML = window.powercycle;
-                document.getElementById('submitButton').style.display = "inline-block";
-                document.getElementById('submitButton').value = 'Restart';  
-                rerun = false;              
-              }
-            }           
+          mark('restart', 'run', 'Restarting.');
+          await module('/api/system/reboot', { timeout: 5000 });
+          if (!(await backAgain(onFor, 120000))) {
+            mark('restart', 'bad', 'The module did not come back.');
+            return fail('The module did not come back.', 'Unplug it, plug it in again and open this page once more.');
           }
-        } else { 
-          sync();
+        } else if (checked?.newcrt === 'OK') {
+          say('Mending', 'Unplug the module and plug it in again.', 'Encedo renewed its certificate. The module takes the new one when it starts, and this page carries on by itself.');
+          mark('restart', 'run', 'Waiting for the module to be unplugged and plugged in again.');
+          await backAgain(onFor, Infinity);
+        } else {
+          return fail('HTTPS cannot be mended from here.', checked
+            ? 'Encedo sent no new certificate. Open the Manager over http, sign in and look at Settings → Name and certificate.'
+            : 'Encedo did not answer: check the internet connection, then try again.', { overHttp: Boolean(checked) });
         }
-
-        if (window.synced != true) {
-          if (ticks == 10) document.getElementById("resultLabel").innerHTML = 'Hmmm... unplug device';
-          if (ticks == 18) document.getElementById("resultLabel").innerHTML = 'OK, plug-in again';
-          if (ticks == 23) document.getElementById("resultLabel").innerHTML = 'Waiting...';
-          if (ticks == 40) document.getElementById("resultLabel").innerHTML = 'Hmmm... unplug device (2)';
-          if (ticks == 48) document.getElementById("resultLabel").innerHTML = 'OK, plug-in again (2)';
-          if (ticks == 53) document.getElementById("resultLabel").innerHTML = 'Waiting... (2)';
-        }
-        
-        if (ticks == 66) {
-           rerun = false;
-            document.getElementById("resultLabel").innerHTML = 'Encedo not detected!';
-            document.getElementById('submitButton').style.display = "inline-block";
-            document.getElementById('submitButton').value = 'Restart';  
-            rerun = false;              
-        }
-
-        if (rerun) setTimeout(timeout, 1000); 
+        mark('restart', 'ok', 'Back.');
+        mark('again', 'run', 'Trying it again.');
+        if (await httpsAfterStart()) { mark('again', 'ok', 'Works.'); return done(); }
+        mark('again', 'bad', 'Still not accepted.');
+        return fail('HTTPS still does not work.', 'Unplug the module, plug it in again and open this page once more.', { overHttp: true });
       }
-                   
-      // start app
-      let ticks = 0;      
-      window.syncing = false;
-      let urlDev = window.location.hostname;
-      let protDev = window.location.protocol + '//';
-      let final_href = protDev + urlDev;
-      if (window.location.hash.length > 1) {
-        str = window.location.hash;
-        element = str.substring(1);
-        final_href = protDev + urlDev + '/#' + element;
-      }
-      console.log(urlDev);
-      setTimeout(timeout, 500);        
-		</script>
-	</body>
+
+      run();
+    })();
+  </script>
+</body>
 </html>

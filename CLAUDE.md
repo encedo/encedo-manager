@@ -44,6 +44,7 @@ a day each.
 npm test                          # 60-odd session and QR tests, no browser
 npm run smoke -- <out-dir>        # every screen in headless Chromium
 npm run build && npm run smoke:dist -- <out-dir>   # when the build changed
+npm run smoke:launch -- <out-dir>                  # when launch.html or the mock's module changed
 ```
 
 The smoke is the real check for anything in `app/`: it signs in, drives each

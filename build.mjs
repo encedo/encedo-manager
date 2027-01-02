@@ -69,10 +69,12 @@ const html = (await fs.readFile(path.join(here, 'index.html'), 'utf8'))
 await fs.writeFile(path.join(out, 'index.html'), html);
 await fs.copyFile(path.join(here, 'app/style.css'), path.join(out, 'style.css'));
 await fs.copyFile(path.join(here, 'favicon.svg'), path.join(out, 'favicon.svg'));
-// launch.html - from Manager v1, unchanged: the start page the firmware writes on disk 0 after a format points at
-// http://<host>/launch.html; over plain http it runs the check-in (an expired certificate comes back as newcrt)
-// and, on a module that is not personalised, fetches a new TLS certificate - the module heals itself without TLS
-await fs.copyFile(path.join(here, 'launch.html'), path.join(out, 'launch.html'));
+// launch.html: the start page the firmware writes on disk 0 after a format points at http://<host>/launch.html;
+// over plain http it checks the module in and mends its HTTPS (a new my.ence.do certificate out of the box, the
+// check-in's newcrt on a personalised module) - see the page itself, and dev/launch-smoke.mjs for the scenarios
+const launch = (await fs.readFile(path.join(here, 'launch.html'), 'utf8')).replace('./app/style.css', './style.css');
+if (!launch.includes('./style.css')) { console.error('launch.html: the style sheet link is not where the build expects it'); process.exit(1); }
+await fs.writeFile(path.join(out, 'launch.html'), launch);
 
 // 2b. minified in place - esbuild without bundling, so app.js stays the ES module rollup wrote
 if (minify) {

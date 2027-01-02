@@ -189,7 +189,9 @@ const usesFor = (type, mode = null) => {
 export const PHONE_PIDS = { pixel: 'UElELW1vY2stMQ==', iphone: 'UElELW1vY2stMg==' };
 const phoneDescr = (pid) => [...Buffer.from('EXTAID', 'utf8'), ...Buffer.from(pid, 'base64')];
 
-export async function createMock({ password = 'demo', eid = 'mock-eid-0001', approveAfter = 3, personalised = true, playground = false, epa = false, policy = ['pubkey_in_search', 'pubkey_in_list'], fw14 = false } = {}) {
+export async function createMock({ password = 'demo', eid = 'mock-eid-0001', approveAfter = 3, personalised = true, playground = false, epa = false, policy = ['pubkey_in_search', 'pubkey_in_list'], fw14 = false, tls = 'ok', diag = false, newcrt = false } = {}) {
+  // tls: 'ok', or 'expired' - the certificate HTTPS serves (/mocktls answers only while it is good);
+  // diag: attestation as a DIAG build gives it (csr and key too); newcrt: the check-in brings a new certificate.
   // DEV-535: the device key (spk) is made at power-up: a reboot makes a new one.
   let devKeys = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']);
   let spk = b64(new Uint8Array(await crypto.subtle.exportKey('raw', devKeys.publicKey)));
@@ -199,6 +201,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
     state.bootAt = Date.now();
     state.boot += 1;
     state.clockSet = false;   // a module just started has no time until the check-in sets it
+    if (state.tlsPending) Object.assign(state, { tls: 'ok', tlsPending: false });   // a certificate written is used from the next start
   };
   // The public key a correct password derives (PBKDF2-SHA256, 600k, salt = eid),
   // so a wrong one gets a 401. A password change replaces it.
@@ -207,6 +210,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
   // they sign as readily as the password. These are a fixture, printed at start.
   let masterPub = await pubFromSeed(await mnemonicToEntropy(MASTER_WORDS));
   const state = {
+    tls, tlsPending: false,                   // the HTTPS certificate: 'ok' or 'expired'; a new one waits for the next start
     storage: ['125829120:-', '16777216:-'],   // 60 GB, 8 GB, both locked
     logger: null,                             // filled in below, once the keys exist
     // What the broker knows: one of the two phones in the keychain. The other
@@ -374,8 +378,8 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
     // (header jwk, kid = SHA-1 of the point); no device certificate, so the chain
     // to the Encedo Root CA cannot be checked here.
     if (p === '/mock/api/system/config/attestation' || p.startsWith('/mock/api/system/config/attestation/')) {
-      if (!scopeOf(req)) return [401, { error: 'token' }];
-      if (method === 'GET') return [200, { genuine: 'bW9jaw==.MTc5NDU3NjI0MA==.bW9jaw==' }];
+      if (!scopeOf(req) && state.personalised) return [401, { error: 'token' }];   // out of the box it answers anyone, as the firmware
+      if (method === 'GET') return [200, { genuine: 'bW9jaw==.MTc5NDU3NjI0MA==.bW9jaw==', ...(diag ? { csr: 'Q1NS', key: 'S0VZ' } : {}) }];
       const jwk = DEVICE_KEY.publicKey.export({ format: 'jwk' });
       const point = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]);
       const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -407,7 +411,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       return [200, state.selftest];
     }
     if (p === '/mock/api/system/reboot') {
-      if (!scopeOf(req)) return [403, { error: 'scope' }];
+      if (!scopeOf(req) && state.personalised) return [403, { error: 'scope' }];   // out of the box: launch.html restarts it
       state.storage = state.storage.map((entry) => entry.split(':')[0] + ':-');   // a reboot locks the drives
       await newBoot();
       state.down = [Date.now() + 1000, Date.now() + 5000];   // as a PPA: it answers a moment longer, then is away
@@ -416,7 +420,9 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
     if (p === '/mock/api/system/checkin' && method === 'GET') return [200, { check: 'mock-check' }];
     if (p === '/mock/api/system/checkin' && method === 'POST') {
       state.clockSet = true;
-      return [200, { status: 'ok', newfws: state.fwv === NEW_FIRMWARE ? null : NEW_FIRMWARE, newuis: state.uis === MANAGER_UIS ? null : MANAGER_UIS }];
+      const renewed = newcrt && state.personalised && state.tls === 'expired';
+      if (renewed) state.tlsPending = true;   // as the firmware: stored now, served from the next start
+      return [200, { status: 'ok', ...(renewed ? { newcrt: 'OK' } : {}), newfws: state.fwv === NEW_FIRMWARE ? null : NEW_FIRMWARE, newuis: state.uis === MANAGER_UIS ? null : MANAGER_UIS }];
     }
     // ---- software: upload, check in the background, install ----
     if (p.startsWith('/mock/api/system/upgrade/')) {
@@ -463,7 +469,9 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       return [200, { eid, spk, nonce: state.configNonce, ...state.config }];
     }
     if (p === '/mock/api/system/config' && method === 'POST') {
-      if (!scopeOf(req) || roleOf(req) === 'phone') return [403, { error: 'scope' }];
+      // out of the box a certificate is taken without a token (launch.html mends HTTPS so)
+      const freshTls = !state.personalised && body?.tls && Object.keys(body).length === 1;
+      if ((!scopeOf(req) && !freshTls) || roleOf(req) === 'phone') return [403, { error: 'scope' }];
       if (body.wipeout) {
         Object.assign(state, { personalised: false, keys: [], subscribers: [], formatPolls: 0, pendingHostname: null, config: freshConfig() });
         state.storage = state.storage.map((entry) => entry.split(':')[0] + ':-');
@@ -472,6 +480,7 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
       }
       if (body.gen_csr) return [200, { genuine: 'GENUINE-MOCK', csr: 'CSR-MOCK' }];
       if (body.tls) {
+        if (body.tls.crt) state.tlsPending = true;   // used from the next start
         const next = body.tls?.prefix ? `${body.tls.prefix}.ence.do` : state.pendingHostname ?? state.config.hostname;
         const changed = next !== state.config.hostname;
         state.config.hostname = next;
@@ -759,6 +768,8 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
         return [200, { status: 'done', emp: 'EMP', key: 'KEY', crt: 'CRT', prefix: job.prefix }];
       }
       state.lastRegister = { prefix: tail, ...body };   // what the page sent: ip for a PPA, cname for an EPA
+      // As api.encedo.com: my.ence.do with a csr or key (what a DIAG build's attestation also has) is refused
+      if (tail === 'my' && (body?.csr || body?.key)) return [400, { e: 'general' }];
       // A name of the owner's own comes with a CSR and is confirmed by e-mail first;
       // a taken one by a link to the e-mail it is registered with.
       if (body?.csr && !NAMES.includes(tail)) {
@@ -772,6 +783,11 @@ export async function createMock({ password = 'demo', eid = 'mock-eid-0001', app
     // ---- the Manager's release site (DEV-534) ----
     if (p === '/mockpages/latest.json') return [200, managerLatest(`http://${req.headers.host}`)];
     if (p === '/mockpages/release/webroot.tar') return [200, MANAGER_TAR, 'application/x-tar'];
+    // The module over HTTPS, as a browser sees it: a certificate it refuses is a connection that fails
+    if (p.startsWith('/mocktls/')) return state.tls === 'ok' && !(state.down && Date.now() < state.down[1]) ? [200, { https: true }] : ['DOWN'];
+    // The simulation's hands: unplug and plug in again; what the module and the broker were told
+    if (p === '/mockctl/replug' && method === 'POST') { await newBoot(); state.down = [Date.now(), Date.now() + 3000]; return [200, { boot: state.boot }]; }
+    if (p === '/mockctl/state') return [200, { tls: state.tls, tlsPending: state.tlsPending, boot: state.boot, lastRegister: state.lastRegister ?? null }];
     if (p.startsWith('/mock')) return [404, { error: 'not mocked: ' + method + ' ' + p }];
     return null;
   };
@@ -828,12 +844,14 @@ export async function createServer(opts = {}) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const port = Number(process.argv[2] ?? 8080);
-  const flags = process.argv.slice(3);   // fresh (out of the box), epa, playground, fw14 (firmware 1.4)
-  const server = await createServer({ personalised: !flags.includes('fresh'), epa: flags.includes('epa'), playground: flags.includes('playground'), fw14: flags.includes('fw14') });
+  const flags = process.argv.slice(3);   // fresh (out of the box), epa, playground, fw14 (firmware 1.4); expired, diag, newcrt (launch.html)
+  const server = await createServer({ personalised: !flags.includes('fresh'), epa: flags.includes('epa'), playground: flags.includes('playground'), fw14: flags.includes('fw14'),
+    tls: flags.includes('expired') ? 'expired' : 'ok', diag: flags.includes('diag'), newcrt: flags.includes('newcrt') });
   server.listen(port, '127.0.0.1', () => {
     console.log(`Encedo HEM Manager dev server`);
     console.log(`  real module:  http://localhost:${port}/`);
     console.log(`  mock module:  http://localhost:${port}/?hem=http://localhost:${port}/mock&broker=http://localhost:${port}/mockbroker&releases=http://localhost:${port}/mockpages   (password: demo)`);
+    console.log(`  launch.html:  http://localhost:${port}/launch.html?hem=http://localhost:${port}/mock&broker=http://localhost:${port}/mockbroker&tls=http://localhost:${port}/mocktls`);
     console.log(`  master words: ${MASTER_WORDS}`);
   });
 }
